@@ -17,6 +17,7 @@ use crate::utils::to_wide_chars;
 pub const IPC_PORT: u16 = 49281;
 pub const WM_IPC_NOTIFY: u32 = WM_USER + 103;
 pub const WM_WAKE_FALLBACK: u32 = WM_USER + 104;
+pub const WM_EXIT_STANDARD: u32 = WM_USER + 105;
 const SINGLE_INSTANCE_MUTEX_NAME: &str = "Local\\BandPill_SingleInstance_Mutex";
 
 pub fn active_ipc_port() -> u16 {
@@ -39,9 +40,6 @@ pub enum IpcCommand {
     Wake,
     Show,
     ShowTab(String),
-    TestAlert,
-    Reset,
-    Exit,
 }
 
 /// Holds the Windows Named Mutex enforcing single-instance execution regardless of TCP port availability.
@@ -103,29 +101,30 @@ pub fn check_or_wake_instance() -> bool {
             return true;
         }
     }
-    // Fallback if TCP port 49281 is occupied by another process/Hyper-V excluded range
-    let wide_cls = to_wide_chars("BandPillMsgClass");
-    let hwnd = unsafe { FindWindowW(PCWSTR(wide_cls.as_ptr()), PCWSTR::null()) };
-    if let Ok(h) = hwnd {
-        if !h.is_invalid() && !h.0.is_null() {
-            unsafe {
-                let _ = PostMessageW(h, WM_WAKE_FALLBACK, WPARAM(0), LPARAM(0));
-            }
-            return true;
-        }
-    }
-    false
+    notify_existing_window(WM_WAKE_FALLBACK)
 }
 
-/// Requests an existing non-elevated BandPill instance to exit so an elevated instance can take over.
-pub fn request_existing_exit_if_standard() -> bool {
-    if let Some(resp) = send_ipc_message("PING_ROLE") {
-        if resp == "PONG:STD" {
-            let _ = send_ipc_message("EXIT");
-            return true;
-        }
+// Keep takeover on the interactive desktop. The TCP listener only opens the UI.
+fn notify_existing_window(message: u32) -> bool {
+    let class = to_wide_chars("BandPillMsgClass");
+    unsafe {
+        FindWindowW(PCWSTR(class.as_ptr()), PCWSTR::null())
+            .and_then(|hwnd| PostMessageW(hwnd, message, WPARAM(0), LPARAM(0)))
+            .is_ok()
     }
-    false
+}
+
+pub fn request_existing_exit_if_standard() -> bool {
+    notify_existing_window(WM_EXIT_STANDARD)
+}
+
+fn parse_command(msg: &str) -> Option<IpcCommand> {
+    match msg {
+        "WAKE_AND_PING" => Some(IpcCommand::Wake),
+        "SHOW" => Some(IpcCommand::Show),
+        "SHOW:datasaver" => Some(IpcCommand::ShowTab("datasaver".to_string())),
+        _ => None,
+    }
 }
 
 pub fn start_ipc_server(sender: Sender<IpcCommand>, notify_hwnd: Arc<AtomicUsize>) {
@@ -137,38 +136,16 @@ pub fn start_ipc_server(sender: Sender<IpcCommand>, notify_hwnd: Arc<AtomicUsize
                 let mut buf = [0u8; 64];
                 if let Ok(n) = sock.read(&mut buf) {
                     let msg = String::from_utf8_lossy(&buf[..n]).trim().to_string();
-                    let mut should_notify = true;
-                    if msg == "WAKE_AND_PING" {
-                        let _ = sock.write_all(b"PONG");
-                        let _ = sender.send(IpcCommand::Wake);
-                    } else if msg == "PING_ROLE" {
-                        let reply = if crate::utils::is_admin() {
-                            b"PONG:ADMIN".as_slice()
+                    if let Some(cmd) = parse_command(&msg) {
+                        let reply: &[u8] = if matches!(cmd, IpcCommand::Wake) {
+                            b"PONG"
                         } else {
-                            b"PONG:STD".as_slice()
+                            b"OK"
                         };
                         let _ = sock.write_all(reply);
-                        should_notify = false;
-                    } else if msg == "SHOW:datasaver" {
-                        let _ = sock.write_all(b"OK");
-                        let _ = sender.send(IpcCommand::ShowTab("datasaver".to_string()));
-                    } else if msg == "TEST_ALERT" {
-                        let _ = sock.write_all(b"OK");
-                        let _ = sender.send(IpcCommand::TestAlert);
-                    } else if msg == "RESET" {
-                        let _ = sock.write_all(b"OK");
-                        let _ = sender.send(IpcCommand::Reset);
-                    } else if msg == "EXIT" {
-                        let _ = sock.write_all(b"OK");
-                        let _ = sender.send(IpcCommand::Exit);
-                    } else if msg.starts_with("SHOW") {
-                        let _ = sock.write_all(b"OK");
-                        let _ = sender.send(IpcCommand::Show);
-                    } else {
-                        should_notify = false;
-                    }
-
-                    if should_notify {
+                        if sender.send(cmd).is_err() {
+                            return;
+                        }
                         let raw = notify_hwnd.load(Ordering::SeqCst);
                         if raw != 0 {
                             let hwnd = HWND(raw as *mut std::ffi::c_void);
@@ -181,4 +158,25 @@ pub fn start_ipc_server(sender: Sender<IpcCommand>, notify_hwnd: Arc<AtomicUsize
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loopback_commands_only_open_the_dashboard() {
+        assert!(matches!(
+            parse_command("WAKE_AND_PING"),
+            Some(IpcCommand::Wake)
+        ));
+        assert!(matches!(parse_command("SHOW"), Some(IpcCommand::Show)));
+        assert!(matches!(
+            parse_command("SHOW:datasaver"),
+            Some(IpcCommand::ShowTab(_))
+        ));
+        for msg in ["EXIT", "RESET", "TEST_ALERT", "SHOW:unknown", "SHOW\nRESET"] {
+            assert!(parse_command(msg).is_none());
+        }
+    }
 }

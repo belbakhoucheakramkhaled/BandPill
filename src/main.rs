@@ -38,10 +38,9 @@ use bandpill::config::{load_config, set_autostart};
 use bandpill::datasaver::DataSaverManager;
 use bandpill::ipc::{
     check_or_wake_instance, request_existing_exit_if_standard, start_ipc_server,
-    try_acquire_single_instance, IpcCommand, WM_IPC_NOTIFY, WM_WAKE_FALLBACK,
+    try_acquire_single_instance, IpcCommand, WM_EXIT_STANDARD, WM_IPC_NOTIFY, WM_WAKE_FALLBACK,
 };
 use bandpill::net::process::{block_program_network, running_app_names, unblock_program_network};
-use bandpill::storage::current_epoch_seconds;
 use bandpill::tracker::{app_names_match, AlertData, AutoCutOp, NetworkTracker};
 use bandpill::ui::admin_dialog::{AdminDialogAction, AdminPromptDialog, ADMIN_DIALOG_CLASS_NAME};
 use bandpill::ui::flyout::{
@@ -438,28 +437,6 @@ impl App {
                     };
                     self.flyout.show(Some(tab));
                 }
-                IpcCommand::TestAlert => {
-                    let test_alert = AlertData {
-                        pid: 18452,
-                        name: "Steam Client (Test)".to_string(),
-                        exe: "steam.exe".to_string(),
-                        mb_downloaded: 104.8,
-                        threshold_mb: 100,
-                        duration_sec: 42,
-                        speed: 4800000.0,
-                        speed_str: "4.8 MB/s".to_string(),
-                        is_critical: false,
-                        is_svchost: false,
-                        timestamp: current_epoch_seconds(),
-                    };
-                    self.show_toast(test_alert);
-                }
-                IpcCommand::Reset => {
-                    self.reset_today();
-                }
-                IpcCommand::Exit => {
-                    self.exit_app();
-                }
             }
         }
     }
@@ -616,6 +593,16 @@ unsafe extern "system" fn msg_wnd_proc(
                     (*app_ptr).process_ipc_commands();
                 }
             });
+            LRESULT(0)
+        }
+        WM_EXIT_STANDARD => {
+            if !is_admin() {
+                APP_INSTANCE.with(|cell| {
+                    if let Some(app) = *cell.borrow() {
+                        (*app).exit_app();
+                    }
+                });
+            }
             LRESULT(0)
         }
         WM_WAKE_FALLBACK => {
