@@ -4,7 +4,7 @@ BandPill shows today's data usage on the Windows taskbar. Open the counter or th
 
 ## Install or update
 
-1. Download the Windows x64 ZIP from the [latest release](https://github.com/akrambel2115/BandPill/releases/latest).
+1. Download the Windows x64 ZIP from the [latest release](https://github.com/belbakhoucheakramkhaled/BandPill/releases/latest).
 2. If BandPill is running, choose **Quit BandPill** from the tray menu. Closing the dashboard keeps the tracker running.
 3. Extract the ZIP and open `BandPill.exe`. The dashboard needs the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
@@ -48,7 +48,7 @@ The dashboard runs locally with HTML, CSS and JavaScript embedded in the executa
 Install stable Rust for Windows MSVC and Visual Studio C++ Build Tools with the Windows SDK.
 
 ```powershell
-git clone https://github.com/akrambel2115/BandPill.git
+git clone https://github.com/belbakhoucheakramkhaled/BandPill.git
 cd BandPill
 cargo build --release --locked
 ```

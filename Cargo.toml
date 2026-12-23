@@ -6,7 +6,7 @@ authors = ["Akram Bel"]
 description = "A Windows bandwidth tracker with a Rust monitor and a WebView2 dashboard."
 readme = "README.md"
 license = "MIT"
-repository = "https://github.com/akrambel2115/BandPill"
+repository = "https://github.com/belbakhoucheakramkhaled/BandPill"
 keywords = ["windows11", "bandwidth", "data-saver", "taskbar-pill", "network-monitor"]
 categories = ["network-programming", "gui", "os::windows-apis"]
 

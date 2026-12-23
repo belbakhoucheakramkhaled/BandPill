@@ -5,7 +5,7 @@
 Use Windows 10 or 11, the stable Rust MSVC toolchain, Visual Studio C++ Build Tools with a Windows SDK, and the Microsoft Edge WebView2 Runtime.
 
 ```powershell
-git clone https://github.com/akrambel2115/BandPill.git
+git clone https://github.com/belbakhoucheakramkhaled/BandPill.git
 cd BandPill
 cargo build --locked
 cargo run --locked --bin BandPill
