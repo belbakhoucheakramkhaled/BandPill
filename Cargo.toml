@@ -1,6 +1,6 @@
 [package]
 name = "bandpill"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 authors = ["Akram Bel"]
 description = "A Windows bandwidth tracker with a Rust monitor and a WebView2 dashboard."
