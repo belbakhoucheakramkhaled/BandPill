@@ -1,12 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::mem::size_of;
-use std::os::windows::process::CommandExt;
-use std::process::Command;
 use std::ptr;
 use std::sync::OnceLock;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP6TABLE_OWNER_PID, MIB_TCPTABLE_OWNER_PID,
     MIB_UDP6TABLE_OWNER_PID, MIB_UDPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_ALL, UDP_TABLE_OWNER_PID,
@@ -406,6 +404,14 @@ pub fn get_process_io(pid: u32) -> Option<(u64, u64)> {
 fn process_image_path(pid: u32) -> Option<String> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let path = image_path_for_handle(handle);
+        let _ = CloseHandle(handle);
+        path
+    }
+}
+
+fn image_path_for_handle(handle: HANDLE) -> Option<String> {
+    unsafe {
         let mut buf = [0u16; 1024];
         let mut size = buf.len() as u32;
         let result = QueryFullProcessImageNameW(
@@ -414,7 +420,6 @@ fn process_image_path(pid: u32) -> Option<String> {
             windows::core::PWSTR(buf.as_mut_ptr()),
             &mut size,
         );
-        let _ = CloseHandle(handle);
         result.ok()?;
         Some(String::from_utf16_lossy(&buf[..size as usize]))
     }
@@ -662,56 +667,39 @@ pub fn kill_process_by_pid(pid: u32, exe_name: &str) -> (bool, String) {
         return (false, "Cannot terminate BandPill itself.".to_string());
     }
 
-    let resolved_exe = if exe_name.trim().is_empty() {
-        let mut nc = HashMap::new();
-        let mut pc = HashMap::new();
-        let (_, exe, _) = get_process_info(pid, &mut nc, &mut pc);
-        exe
-    } else {
-        exe_name.to_string()
-    };
-
-    if is_critical_process_name(&resolved_exe) {
+    // The original process may have exited since the last sample. Check the
+    // image on the very same handle we will terminate, even for cached PIDs.
+    if exe_name.is_empty() || is_critical_process_name(exe_name) {
         return (
             false,
-            format!(
-                "Cannot terminate {}: Critical Windows/BandPill process.",
-                resolved_exe
-            ),
+            "Cannot terminate a protected or unidentified app.".into(),
         );
     }
-
     unsafe {
-        let handle = OpenProcess(PROCESS_TERMINATE, false, pid);
-        if let Ok(h) = handle {
-            if !h.is_invalid() {
-                let res = TerminateProcess(h, 1);
-                let _ = CloseHandle(h);
-                if res.is_ok() {
-                    return (true, format!("Successfully stopped PID {}.", pid));
-                }
-            }
+        let Ok(handle) = OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+            false,
+            pid,
+        ) else {
+            return (false, "Process exited or access denied.".into());
+        };
+        let verified = image_path_for_handle(handle).is_some_and(|path| {
+            !is_critical_process_name(&path)
+                && path
+                    .rsplit('\\')
+                    .next()
+                    .is_some_and(|exe| exe.eq_ignore_ascii_case(exe_name))
+        });
+        let stopped = verified && TerminateProcess(handle, 1).is_ok();
+        let _ = CloseHandle(handle);
+        if stopped {
+            (true, format!("Successfully stopped PID {}.", pid))
+        } else {
+            (
+                false,
+                "Could not verify or stop the selected process.".into(),
+            )
         }
-    }
-
-    // Fallback: taskkill /F /PID
-    let output = Command::new("taskkill")
-        .args(["/F", "/PID", &pid.to_string()])
-        .creation_flags(0x08000000)
-        .output();
-
-    match output {
-        Ok(out) => {
-            if out.status.success() {
-                (true, format!("Force-killed PID {}.", pid))
-            } else {
-                (
-                    false,
-                    "Access denied. Try running as Administrator.".to_string(),
-                )
-            }
-        }
-        Err(e) => (false, format!("Failed to execute taskkill: {}", e)),
     }
 }
 

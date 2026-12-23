@@ -716,3 +716,35 @@ fn test_datasaver_scripts_have_valid_sc_syntax_and_safe_quoting() {
     let met_script = DataSaverManager::build_metered_script("My $(WiFi) 'Home'", true);
     assert!(met_script.contains("$prof = 'My $(WiFi) ''Home'''"));
 }
+
+#[test]
+fn manual_cut_targets_only_exact_executables_and_prefers_live_paths() {
+    let (_dir, mut tracker) = new_isolated_tracker(Config::default());
+    tracker
+        .path_cache
+        .insert("encode.exe".into(), r"C:\Other\encode.exe".into());
+    tracker
+        .path_cache
+        .insert("code.exe".into(), r"C:\Old\code.exe".into());
+    assert_eq!(tracker.resolve_app_paths("Code"), [r"C:\Old\code.exe"]);
+    tracker
+        .app_active_paths
+        .insert("Code".into(), [r"D:\Editor\code.exe".into()].into());
+    assert_eq!(tracker.resolve_app_paths("Code"), [r"D:\Editor\code.exe"]);
+}
+
+#[test]
+fn refuses_to_stop_a_pid_with_a_different_executable() {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("sort.exe")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .creation_flags(0x08000000)
+        .spawn()
+        .unwrap();
+    let (ok, _) = kill_process_by_pid(child.id(), "BandPillMock_77f26.exe");
+    let status = child.wait().unwrap();
+    assert!(!ok);
+    assert!(status.success());
+}

@@ -6,10 +6,9 @@ use std::time::{Duration, Instant};
 use crate::config::{get_config_dir, save_config_to, Config};
 use crate::net::adapter::{get_network_adapters, is_relevant_adapter, is_vpn_tunnel_adapter};
 use crate::net::process::{
-    block_program_network, get_active_network_pids, get_common_app_names,
-    get_foreground_process_info, get_process_info, get_process_io, is_critical_process_name,
-    kill_process_by_pid, list_all_pids_for_names, resolve_known_exes_for_app_name,
-    unblock_program_network,
+    block_program_network, get_active_network_pids, get_foreground_process_info, get_process_info,
+    get_process_io, is_critical_process_name, kill_process_by_pid, list_all_pids_for_names,
+    matches_process_target, resolve_known_exes_for_app_name, unblock_program_network,
 };
 use crate::storage::{
     archive_day_to, current_epoch_seconds, load_state_from, save_state_to, DayState,
@@ -817,64 +816,32 @@ impl NetworkTracker {
             }
         }
 
-        // 2. Check active exes and lookup in path_cache
-        if let Some(exes) = self.app_active_exes.get(app_name) {
-            for exe in exes {
-                if let Some(p) = self.path_cache.get(exe) {
-                    if !p.is_empty() {
-                        paths.insert(p.clone());
+        // An exact live path takes precedence over a cached executable with the
+        // same file name. Never include partial matches such as Code and Encode.
+        if paths.is_empty() {
+            let names = [app_name.to_owned()];
+            let exes: Vec<_> = self
+                .app_active_exes
+                .get(app_name)
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
+            for (exe, path) in &self.path_cache {
+                if !path.is_empty() && matches_process_target(exe, &names, &exes) {
+                    paths.insert(path.clone());
+                }
+            }
+            if paths.is_empty() {
+                for (pid, expected) in list_all_pids_for_names(&names, &exes) {
+                    let (_, exe, path) =
+                        get_process_info(pid, &mut HashMap::new(), &mut HashMap::new());
+                    if !path.is_empty() && exe.eq_ignore_ascii_case(&expected) {
+                        paths.insert(path);
                     }
                 }
             }
         }
-
-        // 3. Check path_cache for any entries matching app_name or common names
-        let lower_app = app_name.to_lowercase();
-        for (exe, path) in &self.path_cache {
-            let lower_exe = exe.to_lowercase();
-            if (lower_exe.contains(&lower_app) || lower_app.contains(&lower_exe))
-                && !path.is_empty()
-            {
-                paths.insert(path.clone());
-            }
-        }
-
-        // 4. Reverse lookup common app names & aliases (e.g. "Brave" / "Brave Browser" -> "brave.exe")
-        let mut target_exes = resolve_known_exes_for_app_name(app_name);
-        let common = get_common_app_names();
-        for (&common_key, &common_display) in &common {
-            if common_display.eq_ignore_ascii_case(app_name) {
-                let exe = format!("{}.exe", common_key);
-                if !target_exes.contains(&exe) {
-                    target_exes.push(exe);
-                }
-            }
-        }
-
-        for tgt in &target_exes {
-            if let Some(p) = self.path_cache.get(tgt) {
-                if !p.is_empty() {
-                    paths.insert(p.clone());
-                }
-            }
-        }
-
-        // 5. If still empty, scan running processes to find full image path
-        if paths.is_empty() {
-            let mut target_names = vec![app_name.to_string()];
-            for tgt in &target_exes {
-                target_names.push(tgt.clone());
-            }
-            let running = list_all_pids_for_names(&target_names, &target_exes);
-            for (pid, _) in running {
-                let (_, _, proc_path) =
-                    get_process_info(pid, &mut HashMap::new(), &mut HashMap::new());
-                if !proc_path.is_empty() {
-                    paths.insert(proc_path);
-                }
-            }
-        }
-
         paths.into_iter().collect()
     }
 
