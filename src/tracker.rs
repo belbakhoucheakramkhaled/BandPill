@@ -911,7 +911,7 @@ impl NetworkTracker {
                 rules.push(a.clone());
             }
         }
-        if !rules.iter().any(|r| r.eq_ignore_ascii_case(app_name)) {
+        if rules.is_empty() {
             rules.push(app_name.to_string());
         }
         rules
@@ -923,9 +923,12 @@ impl NetworkTracker {
                 .retain(|a| !app_names_match(a, app_name));
             self.auto_cut_active_apps
                 .retain(|a| !app_names_match(a, app_name));
-            let paths_to_remove = self.resolve_app_paths(app_name);
-            for p in &paths_to_remove {
-                self.cut_network_paths.remove(p);
+            if self.cut_network_apps.is_empty() {
+                self.cut_network_paths.clear();
+            } else {
+                for path in self.resolve_app_paths(app_name) {
+                    self.cut_network_paths.remove(&path);
+                }
             }
             self.config.cut_network_apps = self.cut_network_apps.iter().cloned().collect();
             self.config.cut_network_paths = self.cut_network_paths.iter().cloned().collect();
@@ -1072,10 +1075,10 @@ impl NetworkTracker {
 
     pub fn toggle_auto_cut_master(&mut self, enabled: bool) {
         self.config.auto_cut_enabled = enabled;
+        self.save_config();
         if !enabled {
+            self.app_last_active_time.clear();
             self.restore_all_auto_cut_apps();
-        } else {
-            self.save_config();
         }
     }
 
@@ -1088,48 +1091,30 @@ impl NetworkTracker {
             return Vec::new();
         }
 
-        let now = Instant::now();
         let fg_info = get_foreground_process_info(&mut self.name_cache, &mut self.path_cache);
-        let fg_app = fg_info.as_ref().map(|(_, name, _)| name.clone());
+        self.plan_for_foreground(
+            fg_info.as_ref().map(|(_, name, _)| name.as_str()),
+            Instant::now(),
+        )
+    }
 
+    fn plan_for_foreground(&mut self, foreground: Option<&str>, now: Instant) -> Vec<AutoCutOp> {
         let mut ops = Vec::new();
-
-        // 1. If foreground app matches an auto-cut target, refresh its active timestamp
-        //    and schedule immediate restoration if it was auto-cut.
-        if let Some(ref active_name) = fg_app {
-            let matched_target = self
-                .config
-                .auto_cut_inactive_apps
-                .iter()
-                .find(|t| app_names_match(active_name, t))
-                .cloned();
-
-            if let Some(target_app) = matched_target {
-                self.app_last_active_time.insert(target_app.clone(), now);
-
-                let auto_cut_entry = self
-                    .auto_cut_active_apps
-                    .iter()
-                    .find(|a| app_names_match(a, &target_app))
-                    .cloned();
-                if let Some(entry) = auto_cut_entry {
-                    self.auto_cut_active_apps.remove(&entry);
-                    ops.push(AutoCutOp::Restore(entry));
-                }
-            }
-        }
-
-        // 2. Check each configured auto-cut target for inactivity >= threshold
         let threshold = Duration::from_secs(self.config.auto_cut_inactive_sec.max(5));
         let targets = self.auto_cut_targets();
 
         for target in self.config.auto_cut_inactive_apps.clone() {
-            let is_foreground = fg_app
-                .as_ref()
-                .is_some_and(|active_name| app_names_match(active_name, &target));
-
-            if is_foreground {
+            if foreground.is_some_and(|name| app_names_match(name, &target)) {
                 self.app_last_active_time.insert(target.clone(), now);
+                // Only the successful firewall result can clear the saved auto-cut.
+                // Keeping the entry allows a failed restore to be retried.
+                if let Some(entry) = self
+                    .auto_cut_active_apps
+                    .iter()
+                    .find(|a| app_names_match(a, &target))
+                {
+                    ops.push(AutoCutOp::Restore(entry.clone()));
+                }
                 continue;
             }
 
@@ -1145,8 +1130,7 @@ impl NetworkTracker {
                 .entry(target.clone())
                 .or_insert(now);
             if now.duration_since(*last_active) >= threshold && !self.is_app_network_cut(&target) {
-                self.app_last_active_time
-                    .insert(target.clone(), Instant::now());
+                self.app_last_active_time.insert(target.clone(), now);
                 // Use only the executable paths belonging to this live app. A partial
                 // match in the historical path cache could affect an unrelated program.
                 if !app.paths.is_empty() {
@@ -1342,5 +1326,57 @@ impl NetworkTracker {
         }
 
         results
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_cut_plans_exact_paths_and_retries_failed_restores() {
+        let dir = std::env::temp_dir().join(format!("bandpill-planner-{}", std::process::id()));
+        let config = Config {
+            auto_cut_enabled: true,
+            auto_cut_inactive_apps: vec!["Code".into()],
+            auto_cut_inactive_sec: 10,
+            ..Default::default()
+        };
+        let mut tracker = NetworkTracker::with_data_dir(config, dir.clone());
+        let path = r"C:\Editor\code.exe".to_string();
+        tracker
+            .running_app_names
+            .insert(path.clone(), "VS Code".into());
+        tracker
+            .running_app_names
+            .insert(r"C:\Other\encode.exe".into(), "Encode".into());
+        let now = Instant::now();
+        assert!(tracker.plan_for_foreground(Some("VS Code"), now).is_empty());
+        let later = now + Duration::from_secs(11);
+        assert_eq!(
+            tracker.plan_for_foreground(None, later),
+            [AutoCutOp::Cut("Code".into(), vec![path.clone()])]
+        );
+        tracker.apply_cut_result("Code", vec![path.clone()], true, true);
+        for _ in 0..2 {
+            assert_eq!(
+                tracker.plan_for_foreground(Some("VS Code"), later),
+                [AutoCutOp::Restore("Code".into())]
+            );
+            tracker.apply_restore_result("Code", false);
+            assert!(tracker.auto_cut_active_apps.contains("Code"));
+        }
+        tracker.apply_restore_result("Code", true);
+        assert!(tracker.cut_network_paths.is_empty());
+        assert!(tracker.auto_cut_active_apps.is_empty());
+        tracker.apply_cut_result("Code", vec![path], false, true);
+        assert!(tracker
+            .plan_for_foreground(Some("VS Code"), later)
+            .is_empty());
+        tracker.toggle_auto_cut_master(false);
+        let saved = crate::config::load_config_from(&dir);
+        assert!(!saved.auto_cut_enabled);
+        assert_eq!(saved.cut_network_apps, ["Code"]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

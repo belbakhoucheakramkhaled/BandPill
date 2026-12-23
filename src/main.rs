@@ -107,6 +107,7 @@ pub struct App {
     pub bg_rx: Receiver<BgResult>,
     pub in_flight_ops: HashSet<String>,
     last_app_scan: Option<Instant>,
+    exit_pending: bool,
     pub cycle_count: u64,
     pub h_instance: HINSTANCE,
 }
@@ -175,6 +176,7 @@ impl App {
             bg_rx,
             in_flight_ops: HashSet::new(),
             last_app_scan: None,
+            exit_pending: false,
             cycle_count: 0,
             h_instance,
         });
@@ -280,7 +282,7 @@ impl App {
                             }
                         }
                     }
-                    if !is_auto {
+                    if !is_auto || !ok {
                         self.flyout.set_feedback(&message);
                     }
                     needs_repaint = true;
@@ -294,12 +296,16 @@ impl App {
                 } => {
                     self.in_flight_ops.remove(&op_key);
                     self.tracker.apply_restore_result(&app_name, ok);
-                    if !is_auto {
+                    if !is_auto || !ok {
                         self.flyout.set_feedback(&message);
                     }
                     needs_repaint = true;
                 }
             }
+        }
+        if self.exit_pending && !self.network_change_pending() {
+            self.exit_app();
+            return;
         }
         if needs_repaint && self.flyout.is_open {
             self.flyout.repaint();
@@ -443,7 +449,11 @@ impl App {
 
     pub fn tick(&mut self) {
         // 0. Drain any completed async background operations
+        let quitting = self.exit_pending;
         self.process_bg_results();
+        if quitting {
+            return;
+        }
 
         // 1. Process pending IPC commands
         self.process_ipc_commands();
@@ -537,7 +547,21 @@ impl App {
         self.flyout.repaint();
     }
 
+    fn network_change_pending(&self) -> bool {
+        self.in_flight_ops.iter().any(|op| op.starts_with("net:"))
+    }
+
     pub fn exit_app(&mut self) {
+        // Wait for operations that can install persistent firewall rules before
+        // restoring Auto-Cut. Otherwise a late completion can strand a block.
+        if self.network_change_pending() {
+            self.exit_pending = true;
+            self.flyout
+                .set_feedback("Finishing network changes before quitting...");
+            self.flyout.repaint();
+            return;
+        }
+        self.exit_pending = false;
         if is_admin() && !self.tracker.auto_cut_active_apps.is_empty() {
             self.tracker.restore_all_auto_cut_apps();
         }
