@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use windows::core::PCWSTR;
 use windows::Win32::System::Registry::{
@@ -71,6 +72,34 @@ pub struct Config {
 
     #[serde(default)]
     pub blocked_exes: Vec<String>,
+
+    #[serde(default)]
+    pub blocked_app_exes: HashMap<String, Vec<String>>,
+
+    #[serde(default)]
+    pub cut_network_apps: Vec<String>,
+
+    #[serde(default)]
+    pub cut_network_paths: Vec<String>,
+
+    #[serde(default)]
+    pub auto_cut_active_apps: Vec<String>,
+
+    #[serde(default = "default_false")]
+    pub auto_cut_enabled: bool,
+
+    #[serde(default = "default_auto_cut_sec")]
+    pub auto_cut_inactive_sec: u64,
+
+    #[serde(default)]
+    pub auto_cut_inactive_apps: Vec<String>,
+
+    #[serde(default = "default_false")]
+    pub suppress_admin_prompt: bool,
+}
+
+fn default_auto_cut_sec() -> u64 {
+    30
 }
 
 fn default_unit_mode() -> String {
@@ -110,7 +139,7 @@ fn default_window_sec() -> u64 {
     60
 }
 fn default_top_apps_limit() -> i32 {
-    5
+    -1
 }
 
 impl Default for Config {
@@ -135,11 +164,25 @@ impl Default for Config {
             top_apps_limit: default_top_apps_limit(),
             blocked_apps: Vec::new(),
             blocked_exes: Vec::new(),
+            blocked_app_exes: HashMap::new(),
+            cut_network_apps: Vec::new(),
+            cut_network_paths: Vec::new(),
+            auto_cut_active_apps: Vec::new(),
+            auto_cut_enabled: false,
+            auto_cut_inactive_sec: default_auto_cut_sec(),
+            auto_cut_inactive_apps: Vec::new(),
+            suppress_admin_prompt: false,
         }
     }
 }
 
 pub fn get_config_dir() -> PathBuf {
+    if let Ok(custom_dir) = env::var("BANDPILL_DATA_DIR") {
+        if !custom_dir.trim().is_empty() {
+            return PathBuf::from(custom_dir);
+        }
+    }
+
     let base = if let Ok(local_app_data) = env::var("LOCALAPPDATA") {
         PathBuf::from(local_app_data)
     } else if let Ok(userprofile) = env::var("USERPROFILE") {
@@ -168,11 +211,10 @@ pub fn get_history_path() -> PathBuf {
     get_config_dir().join("history.json")
 }
 
-pub fn load_config() -> Config {
-    let dir = get_config_dir();
-    let _ = fs::create_dir_all(&dir);
+pub fn load_config_from(dir: &Path) -> Config {
+    let _ = fs::create_dir_all(dir);
 
-    let path = get_config_path();
+    let path = dir.join("config.json");
     let mut cfg = if path.exists() {
         match fs::read_to_string(&path) {
             Ok(content) => serde_json::from_str::<Config>(&content).unwrap_or_default(),
@@ -183,17 +225,29 @@ pub fn load_config() -> Config {
     };
 
     cfg.start_with_windows = is_autostart_enabled();
+
+    // Note: Keep cfg.auto_cut_enabled intact on disk even when launched non-elevated
+    // (e.g., via Windows autostart), so restarting as Administrator preserves the user's setting.
+    // Background inactivity checks already require is_admin() before executing.
+
     cfg
 }
 
-pub fn save_config(cfg: &Config) -> Result<(), Box<dyn std::error::Error>> {
-    let dir = get_config_dir();
-    fs::create_dir_all(&dir)?;
+pub fn load_config() -> Config {
+    load_config_from(&get_config_dir())
+}
 
-    let path = get_config_path();
+pub fn save_config_to(cfg: &Config, dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    fs::create_dir_all(dir)?;
+
+    let path = dir.join("config.json");
     let json = serde_json::to_string_pretty(cfg)?;
-    fs::write(path, json)?;
+    crate::utils::atomic_write_file(&path, &json)?;
     Ok(())
+}
+
+pub fn save_config(cfg: &Config) -> Result<(), Box<dyn std::error::Error>> {
+    save_config_to(cfg, &get_config_dir())
 }
 
 pub fn is_autostart_enabled() -> bool {
@@ -248,8 +302,14 @@ pub fn set_autostart(enable: bool, command: Option<&str>) -> bool {
         }
 
         let ok = if enable {
-            let cmd = command.unwrap_or("");
-            let wide_cmd = to_wide_chars(cmd);
+            let raw_cmd = command.unwrap_or("").trim();
+            let quoted_cmd =
+                if !raw_cmd.is_empty() && raw_cmd.contains(' ') && !raw_cmd.starts_with('"') {
+                    format!("\"{}\"", raw_cmd)
+                } else {
+                    raw_cmd.to_string()
+                };
+            let wide_cmd = to_wide_chars(&quoted_cmd);
             let bytes_len = (wide_cmd.len() * 2) as u32;
             RegSetValueExW(
                 hkey,

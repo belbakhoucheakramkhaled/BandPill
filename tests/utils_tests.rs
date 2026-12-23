@@ -1,4 +1,24 @@
-use bandpill::utils::{format_speed, format_usage, to_wide_chars};
+use bandpill::utils::{
+    atomic_write_file, base64_encode, encode_powershell_script, format_speed, format_usage,
+    scale_px, to_wide_chars, unscale_px,
+};
+
+#[test]
+fn test_base64_encode() {
+    assert_eq!(base64_encode(b""), "");
+    assert_eq!(base64_encode(b"f"), "Zg==");
+    assert_eq!(base64_encode(b"fo"), "Zm8=");
+    assert_eq!(base64_encode(b"foo"), "Zm9v");
+    assert_eq!(base64_encode(b"Hello World"), "SGVsbG8gV29ybGQ=");
+}
+
+#[test]
+fn test_encode_powershell_script() {
+    // "Hello" in UTF-16LE is: H(72, 0), e(101, 0), l(108, 0), l(108, 0), o(111, 0)
+    // Base64 encoding of those 10 bytes:
+    let encoded = encode_powershell_script("Hello");
+    assert_eq!(encoded, "SABlAGwAbABvAA==");
+}
 
 #[test]
 fn test_format_speed_scales() {
@@ -60,4 +80,30 @@ fn test_to_wide_chars_null_termination() {
     assert_eq!(wide[5], 0);
     assert_eq!(wide[0], 'H' as u16);
     assert_eq!(wide[4], 'o' as u16);
+}
+
+#[test]
+fn test_atomic_write_file_creates_and_replaces_cleanly() {
+    let dir = std::env::temp_dir().join(format!("bandpill_atomic_test_{}", std::process::id()));
+    let path = dir.join("nested").join("state.json");
+
+    atomic_write_file(&path, "{\"v\":1}").expect("first atomic write");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"v\":1}");
+
+    atomic_write_file(&path, "{\"v\":2,\"updated\":true}").expect("second atomic write");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "{\"v\":2,\"updated\":true}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_dpi_scale_and_unscale_roundtrip() {
+    assert_eq!(scale_px(100, 1.0), 100);
+    assert_eq!(scale_px(100, 1.5), 150);
+    assert_eq!(scale_px(100, 2.0), 200);
+    assert_eq!(unscale_px(150, 1.5), 100);
+    assert_eq!(unscale_px(200, 2.0), 100);
 }

@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::config::{get_history_path, get_state_path};
+use crate::config::get_config_dir;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct DayState {
@@ -29,8 +30,8 @@ pub fn current_epoch_seconds() -> f64 {
         .unwrap_or(0.0)
 }
 
-pub fn load_state() -> Option<DayState> {
-    let path = get_state_path();
+pub fn load_state_from(dir: &Path) -> Option<DayState> {
+    let path = dir.join("data_state.json");
     if !path.exists() {
         return None;
     }
@@ -40,15 +41,23 @@ pub fn load_state() -> Option<DayState> {
     }
 }
 
-pub fn save_state(state: &DayState) {
-    let path = get_state_path();
+pub fn load_state() -> Option<DayState> {
+    load_state_from(&get_config_dir())
+}
+
+pub fn save_state_to(state: &DayState, dir: &Path) {
+    let path = dir.join("data_state.json");
     if let Ok(json) = serde_json::to_string_pretty(state) {
-        let _ = fs::write(path, json);
+        let _ = crate::utils::atomic_write_file(&path, &json);
     }
 }
 
-pub fn load_history() -> Vec<HistoryEntry> {
-    let path = get_history_path();
+pub fn save_state(state: &DayState) {
+    save_state_to(state, &get_config_dir())
+}
+
+pub fn load_history_from(dir: &Path) -> Vec<HistoryEntry> {
+    let path = dir.join("history.json");
     if !path.exists() {
         return Vec::new();
     }
@@ -58,11 +67,16 @@ pub fn load_history() -> Vec<HistoryEntry> {
     }
 }
 
-pub fn archive_day(date_str: &str, sent: u64, recv: u64) {
+pub fn load_history() -> Vec<HistoryEntry> {
+    load_history_from(&get_config_dir())
+}
+
+pub fn archive_day_to(dir: &Path, date_str: &str, sent: u64, recv: u64) {
     if sent == 0 && recv == 0 {
         return;
     }
-    let mut history = load_history();
+    let _ = fs::create_dir_all(dir);
+    let mut history = load_history_from(dir);
     let mut updated = false;
 
     for item in &mut history {
@@ -89,8 +103,12 @@ pub fn archive_day(date_str: &str, sent: u64, recv: u64) {
         history.drain(0..excess);
     }
 
-    let path = get_history_path();
+    let path = dir.join("history.json");
     if let Ok(json) = serde_json::to_string_pretty(&history) {
-        let _ = fs::write(path, json);
+        let _ = crate::utils::atomic_write_file(&path, &json);
     }
+}
+
+pub fn archive_day(date_str: &str, sent: u64, recv: u64) {
+    archive_day_to(&get_config_dir(), date_str, sent, recv)
 }
