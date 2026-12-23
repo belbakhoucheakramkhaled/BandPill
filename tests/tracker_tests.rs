@@ -50,6 +50,33 @@ fn test_tracker_initial_stats() {
 }
 
 #[test]
+fn previous_day_is_archived_once_when_restarting() {
+    use bandpill::storage::{load_history_from, save_state_to, DayState};
+    let dir = TestDir::new();
+    let state = DayState {
+        date: "2000-12-31".into(),
+        today_sent: 10,
+        today_recv: 25,
+        ..Default::default()
+    };
+    save_state_to(&state, &dir.path);
+    for _ in 0..2 {
+        let tracker = NetworkTracker::with_data_dir(Config::default(), dir.path.clone());
+        let stats = tracker.get_stats();
+        assert_eq!(stats.date.len(), 10);
+        assert_eq!(
+            stats.date.split('-').map(str::len).collect::<Vec<_>>(),
+            [4, 2, 2]
+        );
+        assert_eq!(stats.bytes_total, 0);
+        let history = load_history_from(&dir.path);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].date, state.date);
+        assert_eq!(history[0].total, 35);
+    }
+}
+
+#[test]
 fn test_tracker_reset_today() {
     let cfg = Config::default();
     let (_dir, mut tracker) = new_isolated_tracker(cfg);

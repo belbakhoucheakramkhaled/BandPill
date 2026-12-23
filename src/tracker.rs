@@ -1,4 +1,3 @@
-use chrono::Local;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -139,13 +138,18 @@ pub struct NetworkTracker {
     pub auto_cut_active_apps: HashSet<String>,
 }
 
+fn local_date() -> String {
+    let date = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    format!("{:04}-{:02}-{:02}", date.wYear, date.wMonth, date.wDay)
+}
+
 impl NetworkTracker {
     pub fn new(config: Config) -> Self {
         Self::with_data_dir(config, get_config_dir())
     }
 
     pub fn with_data_dir(config: Config, data_dir: PathBuf) -> Self {
-        let today = Local::now().format("%Y-%m-%d").to_string();
+        let today = local_date();
         let blocked_app_exes: HashMap<String, HashSet<String>> = config
             .blocked_app_exes
             .iter()
@@ -267,7 +271,7 @@ impl NetworkTracker {
             .max(0.2);
         self.last_poll_time = now_instant;
 
-        let current_date = Local::now().format("%Y-%m-%d").to_string();
+        let current_date = local_date();
 
         // Check midnight rollover
         if current_date != self.today_date {
