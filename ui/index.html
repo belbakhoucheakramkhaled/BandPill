@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>BandPill</title>
+  <style>/*STYLES*/</style>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <linearGradient id="tile" x2=".8" y2="1"><stop stop-color="#2793e1"/><stop offset="1" stop-color="#00569f"/></linearGradient>
+      <symbol id="logo" viewBox="0 0 32 32">
+        <rect x="1" y="1" width="30" height="30" rx="8" fill="url(#tile)"/>
+        <path d="M6 17h5l3-9 4 16 3-10 1 3h4" stroke="#fff" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="overview-icon" viewBox="0 0 20 20"><rect x="2" y="2" width="16" height="16" rx="3"/><path d="M6 14v-3m4 3V6m4 8V9"/></symbol>
+      <symbol id="shield" viewBox="0 0 20 20"><path d="M10 1.6c2.4 1.6 4.6 2.5 7.2 2.8v5.1c0 4-3.2 7.1-7.2 9-4-1.9-7.2-5-7.2-9V4.4C5.4 4.1 7.6 3.2 10 1.6Z"/><path d="m6.8 10 2.1 2.1 4.5-4.5"/></symbol>
+      <symbol id="gear" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3"/><path d="m8 3 .6-1.5h2.8L12 3l1.8.8 1.6-.6 2 2-.6 1.6.8 1.8 1.1.4v2.5l-1.6.7-.7 1.6.5 1.7-2 2-1.6-.6-1.6.7-.5 1.1H8.7l-.8-1.5-1.6-.7-1.7.5-2-2 .6-1.7-.7-1.6-1.1-.5V8.7l1.5-.8.7-1.6-.5-1.7 2-2 1.7.6Z"/></symbol>
+      <symbol id="info" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.2"/><path d="M10 9v5m0-8v.1"/></symbol>
+      <symbol id="power" viewBox="0 0 20 20"><path d="M10 1.5V10M5.7 4a7.5 7.5 0 1 0 8.6 0"/></symbol>
+      <symbol id="wifi" viewBox="0 0 20 20"><path d="M1 7a14 14 0 0 1 18 0M4 10a9.5 9.5 0 0 1 12 0M7 13a5 5 0 0 1 6 0"/><circle cx="10" cy="16" r="1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="monitor" viewBox="0 0 20 20"><rect x="1.5" y="3" width="17" height="11.5" rx="2"/><path d="M7 17.5h6M10 15v2"/></symbol>
+      <symbol id="offline" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path d="m4.5 4.5 11 11"/></symbol>
+      <symbol id="reset" viewBox="0 0 20 20"><path d="M3 3v5h5M3.4 7.6a7.1 7.1 0 1 1 .5 6"/></symbol>
+      <symbol id="search" viewBox="0 0 20 20"><circle cx="8.4" cy="8.4" r="6"/><path d="m13 13 4.5 4.5"/></symbol>
+      <symbol id="more" viewBox="0 0 20 20"><path d="M4 10h.1M10 10h.1M16 10h.1" stroke-width="2.6"/></symbol>
+      <symbol id="app" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 7h16"/></symbol>
+      <symbol id="lock" viewBox="0 0 20 20"><path d="M6 8V6a4 4 0 1 1 8 0v2M10 12v2"/><rect x="4" y="8" width="12" height="10" rx="2"/></symbol>
+      <symbol id="launch" viewBox="0 0 20 20"><path d="M10 4H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-5M12 2.5h5.5V8m0-5.5L9 11"/></symbol>
+      <symbol id="close" viewBox="0 0 20 20"><path d="m4 4 12 12m0-12L4 16"/></symbol>
+      <symbol id="arrow" viewBox="0 0 20 20"><path d="M10 2.5v15m-6-6 6 6 6-6"/></symbol>
+      <linearGradient id="wash" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".19"/><stop offset="1" stop-color="currentColor" stop-opacity=".025"/></linearGradient>
+    </defs>
+  </svg>
+  <nav aria-label="BandPill">
+    <div class="brand"><svg aria-hidden="true"><use href="#logo"/></svg><span>BandPill</span></div>
+    <button data-tab="overview" aria-current="page" title="Overview"><svg class="icon"><use href="#overview-icon"/></svg><span>Overview</span></button>
+    <button data-tab="dataSaver" title="Data Saver"><svg class="icon"><use href="#shield"/></svg><span>Data Saver</span></button>
+    <div class="spacer"></div>
+    <button data-tab="settings" title="Settings"><svg class="icon"><use href="#gear"/></svg><span>Settings</span></button>
+    <button data-tab="about" title="About"><svg class="icon"><use href="#info"/></svg><span>About</span></button>
+    <hr>
+    <button data-action="exitApp" title="Quit BandPill"><svg class="icon"><use href="#power"/></svg><span>Quit BandPill</span></button>
+  </nav>
+  <main>
+    <section id="overview" aria-label="Overview">
+      <header>
+        <h1>Overview</h1>
+        <div class="connection"><svg class="icon"><use id="network-icon" href="#wifi"/></svg><span id="network"></span></div>
+        <button id="reset-today"><svg class="icon"><use href="#reset"/></svg>Reset today</button>
+      </header>
+      <div id="alert" class="panel" role="alert" hidden>
+        <svg class="icon"><use href="#info"/></svg><span id="alert-text"></span>
+        <button id="stop">End process</button><button id="snooze">Snooze 15 min</button>
+      </div>
+      <section class="summary panel" aria-label="Today's network usage">
+        <div class="totals">
+          <div>Data used today</div>
+          <strong id="today">—</strong>
+          <dl>
+            <dt>Downloaded</dt><dd id="received">—</dd>
+            <dt>Uploaded</dt><dd id="sent">—</dd>
+          </dl>
+        </div>
+        <div class="live">
+          <div class="rates">
+            <div><svg class="icon"><use href="#arrow"/></svg>Download <b id="download">—</b></div>
+            <div><svg class="icon up"><use href="#arrow"/></svg>Upload <b id="upload">—</b></div>
+          </div>
+          <svg class="chart" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="Download and upload speeds over the last minute">
+            <path class="grid" d="M0 1H600M0 34H600M0 67H600M0 99H600"/>
+            <path id="fill" fill="url(#wash)"/>
+            <path id="down-line" class="series"/>
+            <path id="up-line" class="series"/>
+          </svg>
+          <div id="sample" hidden></div>
+          <div class="axis"><span>60 seconds ago</span><span>Now</span></div>
+        </div>
+      </section>
+      <div class="toolbar">
+        <h2>Applications</h2>
+        <button id="unblock-all" hidden>Unblock all</button>
+        <label class="search">
+          <svg class="icon"><use href="#search"/></svg>
+          <input id="query" type="search" placeholder="Search apps" title="Search apps (Ctrl+F)" aria-label="Search applications" autocomplete="off" spellcheck="false">
+        </label>
+        <select id="limit" aria-label="Number of applications">
+          <option value="-1">All apps</option><option value="5">Top 5</option><option value="10">Top 10</option>
+        </select>
+      </div>
+      <section class="panel list" aria-label="Application usage">
+        <div id="scroll" tabindex="0" aria-label="Application list">
+          <table>
+            <thead><tr>
+              <th><button data-sort="name">Application</button></th>
+              <th><button data-sort="speed">Live speed</button></th>
+              <th><button data-sort="day">Used today</button></th>
+              <th aria-label="Actions"></th>
+            </tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div id="empty" hidden>
+            <svg class="icon"><use href="#app"/></svg><h3 id="empty-title"></h3><p id="empty-detail"></p>
+          </div>
+        </div>
+        <footer><span id="count"></span><span id="mode"></span></footer>
+      </section>
+    </section>
+
+    <section id="dataSaver" class="page" hidden>
+      <header><h1>Data Saver</h1><button class="primary" data-action="applyAllProtections" id="apply">Apply all protections</button></header>
+      <div class="section-heading"><h2>Windows protections</h2><span id="protections"></span></div>
+      <div class="panel">
+        <div class="setting">
+          <div><h3>Delivery Optimization</h3><p id="peer-status"></p></div>
+          <button data-action="stopDeliveryOptimization" id="peers">Stop uploads</button>
+          <button class="plain" title="Open Delivery Optimization settings" data-action="openDeliveryOptimizationSettings"><svg class="icon"><use href="#launch"/></svg></button>
+        </div>
+        <div class="setting">
+          <div><h3>Metered connection</h3><p id="metered-text"></p></div>
+          <button data-action="toggleMetered" id="metered">Set as metered</button>
+          <button class="plain" title="Open network settings" data-action="openNetworkSettings"><svg class="icon"><use href="#launch"/></svg></button>
+        </div>
+        <div class="setting">
+          <div><h3>Background transfers (BITS)</h3><p id="bits-text"></p></div>
+          <button data-action="killBits" id="bits">Restrict BITS</button>
+          <button class="plain" title="Open Windows Services" data-action="openServicesMsc"><svg class="icon"><use href="#launch"/></svg></button>
+        </div>
+      </div>
+      <h2>Inactive apps</h2>
+      <div class="panel inactive">
+        <div class="setting">
+          <div><h3 id="auto-label">Auto-Cut</h3><p>Pause selected apps’ network access in the background until you switch back.</p></div>
+          <button class="admin-only-action" data-action="restartAsAdmin">Run as administrator</button>
+          <button class="switch" role="switch" aria-labelledby="auto-label" id="auto"></button>
+        </div>
+        <div class="setting">
+          <label for="delay">Pause after</label>
+          <select id="delay">
+            <option value="10">10 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option>
+            <option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option>
+          </select>
+        </div>
+        <div class="target-tools">
+          <label class="search">
+            <svg class="icon"><use href="#search"/></svg>
+            <input id="target-query" type="search" placeholder="Search apps" title="Search by app or executable (Ctrl+F)" aria-label="Search apps to pause" autocomplete="off" spellcheck="false">
+          </label>
+          <div class="target-filters" role="group" aria-label="Show apps">
+            <button id="running-apps" aria-pressed="true">Running</button>
+            <button id="selected-apps" aria-pressed="false">Selected</button>
+          </div>
+        </div>
+        <div id="targets" role="group" aria-label="Apps to pause"></div>
+        <p id="target-empty" role="status" hidden></p>
+      </div>
+    </section>
+
+    <section id="settings" class="page" hidden>
+      <header><h1>Settings</h1></header>
+      <h2>Display</h2>
+      <div class="panel">
+        <div class="setting"><div><h3 id="pill-label">Taskbar pill</h3><p>Show today's usage on the taskbar.</p></div><button class="switch" role="switch" id="pill" aria-labelledby="pill-label"></button></div>
+        <div class="setting">
+          <label for="units">Usage units</label>
+          <select id="units"><option value="MB">Megabytes</option><option value="MB_COMPACT">Compact MB</option><option value="AUTO">Automatic (MB / GB)</option></select>
+        </div>
+      </div>
+      <h2>Download alerts</h2>
+      <div class="panel">
+        <div class="setting">
+          <div><h3 id="alerts-label">Large downloads</h3><p id="window"></p></div>
+          <button class="switch" role="switch" id="alerts" aria-labelledby="alerts-label"></button>
+        </div>
+        <div class="setting"><label for="threshold">Alert threshold</label>
+          <select id="threshold"><option value="50">50 MB</option><option value="100">100 MB</option><option value="250">250 MB</option><option value="500">500 MB</option></select>
+        </div>
+      </div>
+      <h2>Network and startup</h2>
+      <div class="panel">
+        <div class="setting">
+          <div><label for="adapters">Network adapters</label><p>Choose whether to include virtual adapters.</p></div>
+          <select id="adapters"><option value="physical">Physical only</option><option value="all">All adapters</option></select>
+        </div>
+        <div class="setting"><h3 id="start-label">Start BandPill when I sign in</h3><button class="switch" role="switch" id="autostart" aria-labelledby="start-label"></button></div>
+      </div>
+    </section>
+
+    <section id="about" class="page" hidden>
+      <header><h1>About</h1></header>
+      <div class="panel">
+        <div class="setting identity"><svg><use href="#logo"/></svg><div><h2>BandPill</h2><p id="version"></p></div></div>
+        <div class="setting"><h3>Access</h3><span id="access"></span><button class="admin-only-action" data-action="restartAsAdmin">Run as administrator</button></div>
+        <div class="setting"><h3>Active network</h3><span id="active"></span></div>
+        <div class="setting"><h3>Data folder</h3><span id="directory"></span></div>
+      </div>
+      <p>BandPill tracks data use on this PC. Daily counters reset at midnight. Closing the window keeps tracking active in the background.</p>
+    </section>
+  </main>
+
+  <template id="row">
+    <tr>
+      <td><div class="application"><svg class="icon"><use href="#app"/></svg><span class="name"></span><span class="state"></span></div></td>
+      <td class="speed"></td>
+      <td><div class="amount"><span class="bar"><i></i></span><span class="total"></span></div></td>
+      <td><button class="plain actions" aria-haspopup="true"><svg class="icon"><use href="#more"/></svg></button></td>
+    </tr>
+  </template>
+  <div id="menu" popover="auto">
+    <button data-command="cutAppNetwork">Cut network access</button>
+    <button data-command="restoreAppNetwork">Restore network access</button>
+    <button data-command="killApp">End task</button>
+    <button data-command="stopAndBlockApp">Stop and block</button>
+    <button data-command="unblockApp">Unblock</button>
+  </div>
+  <dialog aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2><p id="confirm-detail"></p>
+    <form method="dialog"><button value="cancel" autofocus>Cancel</button><button class="primary" id="confirm" value="ok"></button></form>
+  </dialog>
+  <aside id="feedback" role="status" hidden>
+    <svg class="icon"><use href="#info"/></svg><span></span>
+    <button class="plain" title="Dismiss" aria-label="Dismiss"><svg class="icon"><use href="#close"/></svg></button>
+  </aside>
+  <script>/*APP*/</script>
+</body>
+</html>

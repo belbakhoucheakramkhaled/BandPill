@@ -1,15 +1,12 @@
 use std::ptr;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen, CreateSolidBrush,
-    DeleteDC, DeleteObject, FillRect, GetStockObject, RoundRect, SelectObject, SetBkMode,
-    SetTextColor, DT_CENTER, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, FW_BOLD, FW_NORMAL,
-    PS_SOLID, SRCCOPY, TRANSPARENT,
-};
+use windows::Win32::Graphics::Gdi::{InvalidateRect, HDC};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetSystemMetrics, SetWindowPos, ShowWindow, HWND_TOPMOST,
-    SM_CXSCREEN, SM_CYSCREEN, SWP_SHOWWINDOW, SW_SHOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DestroyWindow, KillTimer, SetTimer, SetWindowPos, ShowWindow,
+    SystemParametersInfoW, HWND_TOPMOST, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 
 #[link(name = "user32")]
@@ -18,14 +15,22 @@ extern "system" {
 }
 
 use crate::tracker::AlertData;
-use crate::ui::theme::{apply_fluent_window_styling, is_system_dark_theme, rgb};
-use crate::utils::{gdi_draw_text, to_wide_chars};
+use crate::ui::fluent::{
+    render_d2d_frame, ButtonVariant, FRect, FluentIcon, IconSize, TextAlign, TextStyle,
+};
+use crate::ui::theme::{apply_fluent_window_styling, is_system_dark_theme, FluentPalette};
+use crate::utils::{
+    get_system_dpi_scale, get_window_dpi_scale, scale_px, to_wide_chars, unscale_px,
+};
 
 pub const TOAST_CLASS_NAME: &str = "BandPillToastClass";
+pub const TOAST_DISMISS_TIMER_ID: usize = 99;
+const TOAST_AUTO_DISMISS_MS: u32 = 20_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToastAction {
     None,
+    CutNet(String, u32),
     Kill(u32),
     StopBits,
     Snooze(u32),
@@ -35,9 +40,16 @@ pub enum ToastAction {
 pub struct AlertToastWindow {
     pub hwnd: HWND,
     pub alert: AlertData,
-    pub width: i32,
-    pub height: i32,
-    pub hover_btn: i32, // 0 = none, 1 = primary (kill/bits), 2 = snooze, 3 = close
+    pub width: i32,  // Logical width (DIPs)
+    pub height: i32, // Logical height (DIPs)
+    pub dpi_scale: f32,
+    pub hover_btn: i32, // 0 = none, 1 = cut/bits, 2 = kill, 3 = continue, 4 = close
+}
+
+impl Drop for AlertToastWindow {
+    fn drop(&mut self) {
+        self.close();
+    }
 }
 
 impl AlertToastWindow {
@@ -46,14 +58,29 @@ impl AlertToastWindow {
             let _ = MessageBeep(0x00000030); // MB_ICONEXCLAMATION
         }
 
-        let width = 390;
-        let height = 230;
+        let width = 416;
+        let height = 218;
+        let initial_scale = get_system_dpi_scale();
+        let phys_w = scale_px(width, initial_scale);
+        let phys_h = scale_px(height, initial_scale);
 
-        let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-        let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        let mut work = RECT::default();
+        let got_work = unsafe {
+            SystemParametersInfoW(
+                SPI_GETWORKAREA,
+                0,
+                Some(&mut work as *mut RECT as *mut std::ffi::c_void),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+            .is_ok()
+        };
 
-        let x = sw - width - 24;
-        let y = sh - height - 56;
+        let margin = scale_px(16, initial_scale);
+        let (x, y) = if got_work && work.right > work.left && work.bottom > work.top {
+            (work.right - phys_w - margin, work.bottom - phys_h - margin)
+        } else {
+            (20, 20)
+        };
 
         let wide_class = to_wide_chars(TOAST_CLASS_NAME);
         let wide_title = to_wide_chars("HighBandwidthAlert");
@@ -66,8 +93,8 @@ impl AlertToastWindow {
                 WS_POPUP,
                 x,
                 y,
-                width,
-                height,
+                phys_w,
+                phys_h,
                 None,
                 None,
                 h_instance,
@@ -76,11 +103,33 @@ impl AlertToastWindow {
             .unwrap_or(HWND(ptr::null_mut()))
         };
 
+        let dpi_scale = get_window_dpi_scale(hwnd);
         if !hwnd.is_invalid() {
             apply_fluent_window_styling(hwnd, is_system_dark_theme());
+            let final_w = scale_px(width, dpi_scale);
+            let final_h = scale_px(height, dpi_scale);
+            let fx = if got_work {
+                work.right - final_w - scale_px(16, dpi_scale)
+            } else {
+                x
+            };
+            let fy = if got_work {
+                work.bottom - final_h - scale_px(16, dpi_scale)
+            } else {
+                y
+            };
             unsafe {
-                let _ = ShowWindow(hwnd, SW_SHOW);
-                let _ = SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, height, SWP_SHOWWINDOW);
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    fx,
+                    fy,
+                    final_w,
+                    final_h,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+                let _ = SetTimer(hwnd, TOAST_DISMISS_TIMER_ID, TOAST_AUTO_DISMISS_MS, None);
             }
         }
 
@@ -89,415 +138,266 @@ impl AlertToastWindow {
             alert,
             width,
             height,
+            dpi_scale,
             hover_btn: 0,
         }
     }
 
-    pub fn render(&self, hdc: windows::Win32::Graphics::Gdi::HDC) {
+    fn close_btn_rect(&self) -> FRect {
+        FRect::new((self.width - 36) as f32, 8.0, 28.0, 28.0)
+    }
+
+    fn action_rects(&self) -> (FRect, Option<FRect>, FRect) {
+        let by = 170.0;
+        let bh = 34.0;
+        let w = self.width as f32;
+        if self.alert.is_critical {
+            (
+                FRect::new(16.0, by, 236.0, bh),
+                None,
+                FRect::new(260.0, by, w - 276.0, bh),
+            )
+        } else {
+            let bw = ((w - 32.0 - 16.0) / 3.0).floor();
+            (
+                FRect::new(16.0, by, bw, bh),
+                Some(FRect::new(16.0 + bw + 8.0, by, bw, bh)),
+                FRect::new(
+                    16.0 + (bw + 8.0) * 2.0,
+                    by,
+                    w - 16.0 - (16.0 + (bw + 8.0) * 2.0),
+                    bh,
+                ),
+            )
+        }
+    }
+
+    pub fn repaint(&self) {
+        if !self.hwnd.is_invalid() {
+            unsafe {
+                let _ = InvalidateRect(self.hwnd, None, false);
+            }
+        }
+    }
+
+    pub fn update_hover(&mut self, phys_x: i32, phys_y: i32) {
+        let x = unscale_px(phys_x, self.dpi_scale);
+        let y = unscale_px(phys_y, self.dpi_scale);
+        let prev = self.hover_btn;
+
+        let close_r = self.close_btn_rect();
+        let (r1, r2, r3) = self.action_rects();
+
+        self.hover_btn = if close_r.contains_pt(x, y) {
+            4
+        } else if r1.contains_pt(x, y) {
+            1
+        } else if r2.is_some_and(|r| r.contains_pt(x, y)) {
+            2
+        } else if r3.contains_pt(x, y) {
+            3
+        } else {
+            0
+        };
+
+        if self.hover_btn != prev {
+            self.repaint();
+        }
+    }
+
+    pub fn clear_hover(&mut self) {
+        if self.hover_btn != 0 {
+            self.hover_btn = 0;
+            self.repaint();
+        }
+    }
+
+    pub fn handle_click(&self, phys_x: i32, phys_y: i32) -> ToastAction {
+        let x = unscale_px(phys_x, self.dpi_scale);
+        let y = unscale_px(phys_y, self.dpi_scale);
+
+        let close_r = self.close_btn_rect();
+        if close_r.contains_pt(x, y) {
+            return ToastAction::Close;
+        }
+        let (r1, r2, r3) = self.action_rects();
+        if r1.contains_pt(x, y) {
+            if self.alert.is_critical {
+                return ToastAction::StopBits;
+            }
+            return ToastAction::CutNet(self.alert.name.clone(), self.alert.pid);
+        }
+        if r2.is_some_and(|r| r.contains_pt(x, y)) {
+            return ToastAction::Kill(self.alert.pid);
+        }
+        if r3.contains_pt(x, y) {
+            return ToastAction::Snooze(self.alert.pid);
+        }
+        ToastAction::None
+    }
+
+    pub fn render(&self, hdc: HDC) {
         let is_dark = is_system_dark_theme();
-        let bg_color = if is_dark {
-            rgb(32, 32, 32)
-        } else {
-            rgb(249, 249, 249)
-        };
-        let card_bg = if is_dark {
-            rgb(41, 41, 41)
-        } else {
-            rgb(255, 255, 255)
-        };
-        let text_color = if is_dark {
-            rgb(255, 255, 255)
-        } else {
-            rgb(17, 17, 17)
-        };
-        let sub_color = if is_dark {
-            rgb(160, 160, 160)
-        } else {
-            rgb(100, 100, 100)
-        };
-        let amber_color = rgb(255, 185, 0);
+        let palette = FluentPalette::for_theme(is_dark);
+        let w = self.width;
+        let h = self.height;
 
-        unsafe {
-            let mem_dc = CreateCompatibleDC(hdc);
-            let mem_bmp = CreateCompatibleBitmap(hdc, self.width, self.height);
-            let old_bmp = SelectObject(mem_dc, mem_bmp);
+        render_d2d_frame(hdc, w, h, self.dpi_scale, palette, palette.panel, |c| {
+            let fw = w as f32;
+            let fh = h as f32;
 
-            // Fill background with subtle border
-            let bg_brush = CreateSolidBrush(bg_color);
-            let r_full = RECT {
-                left: 0,
-                top: 0,
-                right: self.width,
-                bottom: self.height,
-            };
-            FillRect(mem_dc, &r_full, bg_brush);
-            let _ = DeleteObject(bg_brush);
-
-            let border_pen = CreatePen(PS_SOLID, 1, amber_color);
-            let old_pen = SelectObject(mem_dc, border_pen);
-            let old_brush = SelectObject(
-                mem_dc,
-                GetStockObject(windows::Win32::Graphics::Gdi::GET_STOCK_OBJECT_FLAGS(
-                    5, /* NULL_BRUSH */
-                )),
+            c.draw_icon(
+                FluentIcon::Download,
+                FRect::new(14.0, 9.0, 24.0, 24.0),
+                IconSize::Md,
+                palette.accent,
             );
-            let _ = RoundRect(mem_dc, 1, 1, self.width - 1, self.height - 1, 12, 12);
-            let _ = SelectObject(mem_dc, old_brush);
-            let _ = SelectObject(mem_dc, old_pen);
-            let _ = DeleteObject(border_pen);
-
-            SetBkMode(mem_dc, TRANSPARENT);
-
-            let font_name = to_wide_chars("Segoe UI Variable Display");
-            let title_font = CreateFontW(
-                -13,
-                0,
-                0,
-                0,
-                FW_BOLD.0 as i32,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                0,
-                0,
-                PCWSTR(font_name.as_ptr()),
-            );
-            let regular_font = CreateFontW(
-                -12,
-                0,
-                0,
-                0,
-                FW_NORMAL.0 as i32,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                0,
-                0,
-                PCWSTR(font_name.as_ptr()),
-            );
-            let bold_font = CreateFontW(
-                -12,
-                0,
-                0,
-                0,
-                FW_BOLD.0 as i32,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                0,
-                0,
-                PCWSTR(font_name.as_ptr()),
+            c.draw_text(
+                "Large download",
+                FRect::new(46.0, 10.0, fw - 90.0, 22.0),
+                TextStyle::BodySemi,
+                palette.text,
+                TextAlign::Left,
+                true,
+                true,
             );
 
-            // 1. Header: ⚠️ High Network Download Detected
-            let old_font = SelectObject(mem_dc, title_font);
-            SetTextColor(mem_dc, amber_color);
-            let mut header_rect = RECT {
-                left: 16,
-                top: 12,
-                right: self.width - 36,
-                bottom: 32,
-            };
-            gdi_draw_text(
-                mem_dc,
-                "⚠️ High Network Download Detected",
-                &mut header_rect,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-
-            // Close 'X'
-            SetTextColor(
-                mem_dc,
-                if self.hover_btn == 3 {
-                    text_color
+            // Top-right close icon button (hover_btn == 4)
+            let close_r = self.close_btn_rect();
+            if self.hover_btn == 4 {
+                c.fill_rounded_rect(close_r, 5.0, palette.hover);
+            }
+            c.draw_icon(
+                FluentIcon::Close,
+                close_r,
+                IconSize::Sm,
+                if self.hover_btn == 4 {
+                    palette.text
                 } else {
-                    sub_color
+                    palette.muted
                 },
             );
-            let mut x_rect = RECT {
-                left: self.width - 32,
-                top: 10,
-                right: self.width - 12,
-                bottom: 32,
-            };
-            gdi_draw_text(
-                mem_dc,
-                "✕",
-                &mut x_rect,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-            );
 
-            // 2. Middle Card with details
-            let card_rect = RECT {
-                left: 14,
-                top: 38,
-                right: self.width - 14,
-                bottom: 175,
-            };
-            let card_brush = CreateSolidBrush(card_bg);
-            let c_border = CreatePen(
-                PS_SOLID,
-                1,
-                if is_dark {
-                    rgb(60, 60, 60)
-                } else {
-                    rgb(220, 220, 220)
-                },
-            );
-            let old_c_brush = SelectObject(mem_dc, card_brush);
-            let old_c_pen = SelectObject(mem_dc, c_border);
-            let _ = RoundRect(
-                mem_dc,
-                card_rect.left,
-                card_rect.top,
-                card_rect.right,
-                card_rect.bottom,
-                8,
-                8,
-            );
-            let _ = SelectObject(mem_dc, old_c_brush);
-            let _ = SelectObject(mem_dc, old_c_pen);
-            let _ = DeleteObject(card_brush);
-            let _ = DeleteObject(c_border);
+            c.draw_line(0.0, 42.0, fw, 42.0, 1.0, palette.line);
 
-            // Process Name & PID
-            let _ = SelectObject(mem_dc, bold_font);
-            SetTextColor(mem_dc, text_color);
-            let mut name_rect = RECT {
-                left: 24,
-                top: 46,
-                right: self.width - 24,
-                bottom: 66,
-            };
-            gdi_draw_text(
-                mem_dc,
+            // 2. Process Identity
+            c.draw_text(
                 &self.alert.name,
-                &mut name_rect,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                FRect::new(16.0, 52.0, fw - 32.0, 22.0),
+                TextStyle::SectionTitle,
+                palette.text,
+                TextAlign::Left,
+                true,
+                true,
             );
-
-            let _ = SelectObject(mem_dc, regular_font);
-            SetTextColor(mem_dc, sub_color);
-            let sub_info = format!("PID: {} • {}", self.alert.pid, self.alert.exe);
-            let mut sub_rect = RECT {
-                left: 24,
-                top: 66,
-                right: self.width - 24,
-                bottom: 84,
-            };
-            gdi_draw_text(
-                mem_dc,
+            let sub_info = format!("PID {} · {}", self.alert.pid, self.alert.exe);
+            c.draw_text(
                 &sub_info,
-                &mut sub_rect,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                FRect::new(16.0, 74.0, fw - 32.0, 18.0),
+                TextStyle::Caption,
+                palette.muted,
+                TextAlign::Left,
+                true,
+                true,
             );
 
-            // Download Stats Banner
-            let banner_rect = RECT {
-                left: 22,
-                top: 88,
-                right: self.width - 22,
-                bottom: 122,
-            };
-            let banner_bg = CreateSolidBrush(if is_dark {
-                rgb(51, 36, 0)
-            } else {
-                rgb(255, 244, 206)
-            });
-            FillRect(mem_dc, &banner_rect, banner_bg);
-            let _ = DeleteObject(banner_bg);
-
-            let _ = SelectObject(mem_dc, bold_font);
-            SetTextColor(
-                mem_dc,
-                if is_dark {
-                    amber_color
-                } else {
-                    rgb(128, 92, 0)
-                },
-            );
             let stats_line = format!(
-                "⚡ Downloaded: {:.1} MB in {}s (Limit: {}MB) • {}",
+                "{:.1} MB in {}s (alert at {} MB) · {}",
                 self.alert.mb_downloaded,
                 self.alert.duration_sec,
                 self.alert.threshold_mb,
                 self.alert.speed_str
             );
-            let mut st_rect = RECT {
-                left: 28,
-                top: 88,
-                right: self.width - 28,
-                bottom: 122,
-            };
-            gdi_draw_text(
-                mem_dc,
+            c.draw_text(
                 &stats_line,
-                &mut st_rect,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                FRect::new(16.0, 98.0, fw - 32.0, 21.0),
+                TextStyle::SmallSemi,
+                palette.text,
+                TextAlign::Left,
+                true,
+                true,
             );
 
-            // Hint Text
-            let _ = SelectObject(mem_dc, regular_font);
-            SetTextColor(mem_dc, sub_color);
-            let hint = if self.alert.is_critical {
-                "Protected system process. Terminating may affect OS stability."
-            } else if self.alert.is_svchost {
-                "Windows Service Host. May be Windows Update or BITS."
+            // 4. Contextual Hint (svchost prioritized over generic critical)
+            let hint = if self.alert.is_svchost {
+                "Restrict BITS to pause background transfers by Windows services."
+            } else if self.alert.is_critical {
+                "This Windows process is protected."
             } else {
-                "Actively downloading data. Kill process to preserve your bandwidth."
+                "Cut network access to keep the app open, or end the task."
             };
-            let mut hint_rect = RECT {
-                left: 24,
-                top: 128,
-                right: self.width - 24,
-                bottom: 168,
-            };
-            gdi_draw_text(mem_dc, hint, &mut hint_rect, DT_LEFT | DT_WORDBREAK);
-
-            // 3. Action Buttons
-            let btn1_rect = RECT {
-                left: 16,
-                top: 184,
-                right: 180,
-                bottom: 218,
-            };
-            let btn1_hover = self.hover_btn == 1;
-            let (btn1_bg, btn1_text) = if self.alert.is_critical {
-                (
-                    if btn1_hover {
-                        rgb(0, 120, 215)
-                    } else {
-                        rgb(0, 103, 192)
-                    },
-                    "🛡️ Stop Background BITS",
-                )
-            } else {
-                (
-                    if btn1_hover {
-                        rgb(232, 17, 35)
-                    } else {
-                        rgb(209, 52, 56)
-                    },
-                    "🛑 Kill Process",
-                )
-            };
-            let b1_brush = CreateSolidBrush(btn1_bg);
-            let old_b1 = SelectObject(mem_dc, b1_brush);
-            let _ = RoundRect(
-                mem_dc,
-                btn1_rect.left,
-                btn1_rect.top,
-                btn1_rect.right,
-                btn1_rect.bottom,
-                6,
-                6,
-            );
-            let _ = SelectObject(mem_dc, old_b1);
-            let _ = DeleteObject(b1_brush);
-
-            let _ = SelectObject(mem_dc, bold_font);
-            SetTextColor(mem_dc, rgb(255, 255, 255));
-            let mut b1_mut_rect = btn1_rect;
-            gdi_draw_text(
-                mem_dc,
-                btn1_text,
-                &mut b1_mut_rect,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            c.draw_text_wrapped(
+                hint,
+                FRect::new(16.0, 119.0, fw - 32.0, 36.0),
+                TextStyle::Caption,
+                palette.muted,
+                TextAlign::Left,
             );
 
-            // Button 2 (Right): Let Continue
-            let btn2_rect = RECT {
-                left: self.width - 140,
-                top: 184,
-                right: self.width - 16,
-                bottom: 218,
-            };
-            let btn2_hover = self.hover_btn == 2;
-            let btn2_bg = if is_dark {
-                if btn2_hover {
-                    rgb(69, 69, 69)
-                } else {
-                    rgb(56, 56, 56)
-                }
-            } else {
-                if btn2_hover {
-                    rgb(215, 215, 215)
-                } else {
-                    rgb(229, 229, 229)
-                }
-            };
-            let b2_brush = CreateSolidBrush(btn2_bg);
-            let old_b2 = SelectObject(mem_dc, b2_brush);
-            let _ = RoundRect(
-                mem_dc,
-                btn2_rect.left,
-                btn2_rect.top,
-                btn2_rect.right,
-                btn2_rect.bottom,
-                6,
-                6,
-            );
-            let _ = SelectObject(mem_dc, old_b2);
-            let _ = DeleteObject(b2_brush);
+            // 5. Windows 11 two-tone Action Footer Bar
+            let footer_y = 158.0;
+            c.fill_rect(FRect::new(0.0, footer_y, fw, fh - footer_y), palette.base);
+            c.draw_line(0.0, footer_y, fw, footer_y, 1.0, palette.edge);
 
-            let _ = SelectObject(mem_dc, regular_font);
-            SetTextColor(mem_dc, text_color);
-            let mut b2_mut_rect = btn2_rect;
-            gdi_draw_text(
-                mem_dc,
-                "✔ Let Continue",
-                &mut b2_mut_rect,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-            );
-
-            // Clean fonts
-            let _ = SelectObject(mem_dc, old_font);
-            let _ = DeleteObject(title_font);
-            let _ = DeleteObject(regular_font);
-            let _ = DeleteObject(bold_font);
-
-            // Copy to screen
-            let _ = BitBlt(hdc, 0, 0, self.width, self.height, mem_dc, 0, 0, SRCCOPY);
-            let _ = SelectObject(mem_dc, old_bmp);
-            let _ = DeleteObject(mem_bmp);
-            let _ = DeleteDC(mem_dc);
-        }
-    }
-
-    pub fn handle_click(&self, x: i32, y: i32) -> ToastAction {
-        if (self.width - 34..=self.width - 10).contains(&x) && (8..=34).contains(&y) {
-            return ToastAction::Close;
-        }
-
-        if (16..=180).contains(&x) && (184..=218).contains(&y) {
+            let (r1, r2, r3) = self.action_rects();
             if self.alert.is_critical {
-                return ToastAction::StopBits;
+                c.draw_button(
+                    r1,
+                    "Restrict BITS",
+                    None,
+                    ButtonVariant::Standard,
+                    self.hover_btn == 1,
+                    TextStyle::SmallSemi,
+                );
+                c.draw_button(
+                    r3,
+                    "Snooze 15 min",
+                    None,
+                    ButtonVariant::Primary,
+                    self.hover_btn == 3,
+                    TextStyle::Small,
+                );
             } else {
-                return ToastAction::Kill(self.alert.pid);
+                c.draw_button(
+                    r1,
+                    "Cut network",
+                    None,
+                    ButtonVariant::Standard,
+                    self.hover_btn == 1,
+                    TextStyle::SmallSemi,
+                );
+                if let Some(kill_r) = r2 {
+                    c.draw_button(
+                        kill_r,
+                        "End task",
+                        None,
+                        ButtonVariant::Standard,
+                        self.hover_btn == 2,
+                        TextStyle::SmallSemi,
+                    );
+                }
+                c.draw_button(
+                    r3,
+                    "Snooze 15 min",
+                    None,
+                    ButtonVariant::Primary,
+                    self.hover_btn == 3,
+                    TextStyle::Small,
+                );
             }
-        }
 
-        if (self.width - 140..=self.width - 16).contains(&x) && (184..=218).contains(&y) {
-            return ToastAction::Snooze(self.alert.pid);
-        }
-
-        ToastAction::None
+            // Crisp outer 1px Fluent border
+            c.stroke_rounded_rect(FRect::new(0.0, 0.0, fw, fh), 8.0, 1.0, palette.control_edge);
+        });
     }
 
-    pub fn close(&self) {
-        if !self.hwnd.is_invalid() {
+    pub fn close(&mut self) {
+        if !self.hwnd.is_invalid() && !self.hwnd.0.is_null() {
             unsafe {
+                let _ = KillTimer(self.hwnd, TOAST_DISMISS_TIMER_ID);
                 let _ = DestroyWindow(self.hwnd);
             }
+            self.hwnd = HWND(ptr::null_mut());
         }
     }
 }

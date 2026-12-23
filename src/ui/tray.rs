@@ -1,18 +1,20 @@
 use std::ptr;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW, NOTIFY_ICON_INFOTIP_FLAGS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, SetForegroundWindow,
-    TrackPopupMenuEx, HICON, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, TPM_BOTTOMALIGN,
-    TPM_LEFTALIGN, TPM_RETURNCMD, WM_USER,
+    AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, PostMessageW,
+    SetForegroundWindow, TrackPopupMenuEx, HICON, HMENU, MF_CHECKED, MF_POPUP, MF_SEPARATOR,
+    MF_STRING, MF_UNCHECKED, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, WM_NULL, WM_USER,
 };
 
+use crate::datasaver::DataSaverManager;
 use crate::tracker::NetworkStats;
 use crate::ui::icon::create_tray_icon;
+use crate::ui::theme::is_taskbar_dark_theme;
 use crate::utils::{format_usage, to_wide_chars};
 
 pub const WM_TRAY_ICON: u32 = WM_USER + 101;
@@ -28,11 +30,42 @@ pub const CMD_RESET_TODAY: u32 = 1007;
 pub const CMD_TOGGLE_PILL: u32 = 1008;
 pub const CMD_EXIT: u32 = 1009;
 
+pub(super) fn append_protections_menu(menu: HMENU, commands: [u32; 4]) {
+    unsafe {
+        let Ok(submenu) = CreatePopupMenu() else {
+            return;
+        };
+        let labels = [
+            "Apply all protections",
+            "Stop update sharing",
+            "Toggle metered connection",
+            "Restrict BITS",
+        ];
+        for (index, (label, command)) in labels.iter().zip(commands).enumerate() {
+            if index == 1 {
+                let _ = AppendMenuW(submenu, MF_SEPARATOR, 0, None);
+            }
+            let wide = to_wide_chars(label);
+            let _ = AppendMenuW(submenu, MF_STRING, command as usize, PCWSTR(wide.as_ptr()));
+        }
+        if AppendMenuW(
+            menu,
+            MF_POPUP,
+            submenu.0 as usize,
+            windows::core::w!("Quick actions"),
+        )
+        .is_err()
+        {
+            let _ = DestroyMenu(submenu);
+        }
+    }
+}
+
 pub struct TrayManager {
     hwnd: HWND,
     current_icon: Option<HICON>,
-    last_rounded_mb: i64,
-    last_unit_mode: String,
+    last_rendered_label: String,
+    last_is_dark: Option<bool>,
 }
 
 impl TrayManager {
@@ -40,14 +73,22 @@ impl TrayManager {
         Self {
             hwnd,
             current_icon: None,
-            last_rounded_mb: -1,
-            last_unit_mode: String::new(),
+            last_rendered_label: String::new(),
+            last_is_dark: None,
         }
     }
 
     pub fn init(&mut self, unit_mode: &str) {
+        if let Some(old_hicon) = self.current_icon.take() {
+            unsafe {
+                let _ = DestroyIcon(old_hicon);
+            }
+        }
         let icon = create_tray_icon(0.0, unit_mode);
         self.current_icon = icon;
+        let (_, _, full_usage) = format_usage(0.0, unit_mode);
+        self.last_rendered_label = full_usage;
+        self.last_is_dark = Some(is_taskbar_dark_theme());
 
         let mut nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -68,13 +109,22 @@ impl TrayManager {
         }
     }
 
+    /// Re-registers the notification icon after explorer.exe restarts (`TaskbarCreated`).
+    pub fn reinit(&mut self, stats: &NetworkStats, unit_mode: &str) {
+        self.last_rendered_label.clear();
+        self.last_is_dark = None;
+        self.init(unit_mode);
+        self.update(stats, unit_mode);
+    }
+
     pub fn update(&mut self, stats: &NetworkStats, unit_mode: &str) {
-        let rounded_mb = stats.mb_total.round() as i64;
+        let (_, _, full_usage) = format_usage(stats.mb_total, unit_mode);
+        let is_dark = is_taskbar_dark_theme();
         let mut flags = NIF_TIP;
 
-        if rounded_mb != self.last_rounded_mb || unit_mode != self.last_unit_mode {
-            self.last_rounded_mb = rounded_mb;
-            self.last_unit_mode = unit_mode.to_string();
+        if full_usage != self.last_rendered_label || self.last_is_dark != Some(is_dark) {
+            self.last_rendered_label = full_usage.clone();
+            self.last_is_dark = Some(is_dark);
 
             if let Some(old_hicon) = self.current_icon.take() {
                 unsafe {
@@ -96,15 +146,15 @@ impl TrayManager {
             ..Default::default()
         };
 
-        let (_, _, full_usage) = format_usage(stats.mb_total, unit_mode);
+        let net_name = DataSaverManager::get_display_network_name(&stats.active_adapter);
         let tip_text = format!(
-            "Today: {}\n⬇ {:.1} MB | ⬆ {:.1} MB\nSpeed: ⬇ {} ⬆ {}\nAdapter: {}",
+            "BandPill · Today: {}\nDown: {:.1} MB | Up: {:.1} MB\nSpeed: {} down, {} up\nNetwork: {}",
             full_usage,
             stats.mb_recv,
             stats.mb_sent,
             stats.speed_down_str,
             stats.speed_up_str,
-            stats.active_adapter
+            net_name
         );
 
         let wide_tip = to_wide_chars(&tip_text);
@@ -147,15 +197,11 @@ impl TrayManager {
             }
             let hmenu = menu.unwrap();
 
-            let t_dash = to_wide_chars("📊 Open Details Dashboard");
-            let t_ds = to_wide_chars("🛡️ Open Data Saver Tools");
-            let t_apply = to_wide_chars("⚡ Apply All 3 Data Protections");
-            let t_p2p = to_wide_chars("🛑 Stop Windows Update Uploads (Delivery Optimization)");
-            let t_metered = to_wide_chars("📶 Toggle Metered Connection");
-            let t_bits = to_wide_chars("🛑 Kill BITS Background Service");
-            let t_reset = to_wide_chars("🔄 Reset Today's Counter");
-            let t_pill = to_wide_chars("Show Taskbar Pill Widget");
-            let t_exit = to_wide_chars("❌ Exit");
+            let t_dash = to_wide_chars("Open BandPill");
+            let t_ds = to_wide_chars("Data Saver");
+            let t_reset = to_wide_chars("Reset today");
+            let t_pill = to_wide_chars("Show taskbar pill");
+            let t_exit = to_wide_chars("Quit BandPill");
 
             let _ = AppendMenuW(
                 hmenu,
@@ -171,29 +217,14 @@ impl TrayManager {
             );
             let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR(ptr::null()));
 
-            let _ = AppendMenuW(
+            append_protections_menu(
                 hmenu,
-                MF_STRING,
-                CMD_APPLY_ALL_PROTECTIONS as usize,
-                PCWSTR(t_apply.as_ptr()),
-            );
-            let _ = AppendMenuW(
-                hmenu,
-                MF_STRING,
-                CMD_STOP_UPDATE_UPLOADS as usize,
-                PCWSTR(t_p2p.as_ptr()),
-            );
-            let _ = AppendMenuW(
-                hmenu,
-                MF_STRING,
-                CMD_TOGGLE_METERED as usize,
-                PCWSTR(t_metered.as_ptr()),
-            );
-            let _ = AppendMenuW(
-                hmenu,
-                MF_STRING,
-                CMD_KILL_BITS as usize,
-                PCWSTR(t_bits.as_ptr()),
+                [
+                    CMD_APPLY_ALL_PROTECTIONS,
+                    CMD_STOP_UPDATE_UPLOADS,
+                    CMD_TOGGLE_METERED,
+                    CMD_KILL_BITS,
+                ],
             );
             let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR(ptr::null()));
 
@@ -231,6 +262,8 @@ impl TrayManager {
                 self.hwnd,
                 None,
             );
+            // KB135788: ensure popup menu dismisses reliably on subsequent invocations
+            let _ = PostMessageW(self.hwnd, WM_NULL, WPARAM(0), LPARAM(0));
 
             let _ = DestroyMenu(hmenu);
             cmd.0 as u32
