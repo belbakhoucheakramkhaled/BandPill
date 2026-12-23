@@ -9,7 +9,7 @@
 <h1 align="center">BandPill</h1>
 
 <p align="center">
-  <strong>1.1 MB native Rust bandwidth monitor and Data Saver for Windows.<br>Live taskbar counter, per-app firewall controls, and background traffic blocking.</strong>
+  <strong>Bandwidth monitor and Data Saver for Windows.<br>Live taskbar counter, per-app firewall controls, and background traffic blocking.</strong>
 </p>
 
 <p align="center">
