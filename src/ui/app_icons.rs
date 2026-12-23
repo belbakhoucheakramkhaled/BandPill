@@ -162,7 +162,8 @@ unsafe fn hicon_to_bgra(hicon: HICON) -> Option<ExtractedIcon> {
     }
 
     // Check if the 32bpp icon already provides valid alpha bytes
-    let has_alpha = color_pixels.chunks_exact(4).any(|px| px[3] != 0);
+    let (pixels, _) = color_pixels.as_chunks_mut::<4>();
+    let has_alpha = pixels.iter().any(|px| px[3] != 0);
 
     if !has_alpha && !info.hbmMask.is_invalid() && !info.hbmMask.0.is_null() {
         let mut mask_pixels = vec![0u8; pixel_count * 4];
@@ -177,15 +178,13 @@ unsafe fn hicon_to_bgra(hicon: HICON) -> Option<ExtractedIcon> {
             DIB_RGB_COLORS,
         );
         if mask_lines > 0 {
-            for (cpx, mpx) in color_pixels
-                .chunks_exact_mut(4)
-                .zip(mask_pixels.chunks_exact(4))
-            {
+            let (mask, _) = mask_pixels.as_chunks::<4>();
+            for (cpx, mpx) in pixels.iter_mut().zip(mask) {
                 // AND mask: 0 = opaque, 255 = transparent
                 cpx[3] = if mpx[0] == 0 { 255 } else { 0 };
             }
         } else {
-            for cpx in color_pixels.chunks_exact_mut(4) {
+            for cpx in pixels.iter_mut() {
                 cpx[3] = 255;
             }
         }
@@ -195,7 +194,7 @@ unsafe fn hicon_to_bgra(hicon: HICON) -> Option<ExtractedIcon> {
     cleanup(&info);
 
     // Premultiply RGB by Alpha for Direct2D D2D1_ALPHA_MODE_PREMULTIPLIED
-    for px in color_pixels.chunks_exact_mut(4) {
+    for px in pixels {
         let a = px[3] as u32;
         if a == 0 {
             px[0] = 0;
