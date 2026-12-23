@@ -148,12 +148,42 @@ pub fn encode_powershell_script(script: &str) -> String {
     base64_encode(&utf16_bytes)
 }
 
+// Use the Windows system copy even when running from a writable download folder.
+pub(crate) fn powershell_path() -> Option<std::path::PathBuf> {
+    let mut buf = [0; 1024];
+    let n =
+        unsafe { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut buf)) }
+            as usize;
+    if n == 0 || n >= buf.len() {
+        return None;
+    }
+    Some(
+        Path::new(&String::from_utf16_lossy(&buf[..n]))
+            .join(r"WindowsPowerShell\v1.0\powershell.exe"),
+    )
+}
+
+// User-controlled strings must remain data, including typographic quotation
+// marks that Windows PowerShell can interpret as string delimiters.
+pub fn powershell_string(value: &str) -> String {
+    if value.is_ascii() && !value.contains(['\r', '\n', '\0']) {
+        return format!("'{}'", value.replace('\'', "''"));
+    }
+    format!(
+        "[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{}'))",
+        base64_encode(value.as_bytes())
+    )
+}
+
 static IS_ELEVATING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn run_elevated_powershell(script: &str) -> bool {
+    let Some(shell) = powershell_path() else {
+        return false;
+    };
     let encoded = encode_powershell_script(script);
     if is_admin() {
-        let res = Command::new("powershell.exe")
+        let res = Command::new(shell)
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -191,7 +221,7 @@ pub fn run_elevated_powershell(script: &str) -> bool {
         let _guard = ElevationGuard;
 
         let verb = to_wide_chars("runas");
-        let file = to_wide_chars("powershell.exe");
+        let file = to_wide_chars(&shell.to_string_lossy());
         let params_str = format!(
             "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {}",
             encoded
@@ -212,16 +242,18 @@ pub fn run_elevated_powershell(script: &str) -> bool {
             };
             if ShellExecuteExW(&mut info).is_ok() {
                 if !info.hProcess.is_invalid() && !info.hProcess.0.is_null() {
-                    // Wait up to 15 seconds for UAC elevation and script completion
-                    let _ = WaitForSingleObject(info.hProcess, 15000);
+                    // The caller runs in a worker. Do not abandon a firewall change mid-flight.
+                    let _ = WaitForSingleObject(
+                        info.hProcess,
+                        windows::Win32::System::Threading::INFINITE,
+                    );
                     let mut exit_code = 1u32;
                     let _ = GetExitCodeProcess(info.hProcess, &mut exit_code);
                     let _ = CloseHandle(info.hProcess);
                     exit_code == 0
                 } else {
-                    // Elevation succeeded via ShellExecuteExW, but Windows does not return
-                    // a process handle across the UAC integrity level boundary to medium-integrity callers.
-                    true
+                    // Launch alone does not confirm the requested change.
+                    false
                 }
             } else {
                 false

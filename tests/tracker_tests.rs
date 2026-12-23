@@ -748,3 +748,75 @@ fn refuses_to_stop_a_pid_with_a_different_executable() {
     assert!(!ok);
     assert!(status.success());
 }
+
+#[test]
+fn firewall_rules_have_distinct_names_and_propagate_failures() {
+    use bandpill::net::process::{build_firewall_unblock_script, sanitize_firewall_rule_name};
+    use bandpill::utils::encode_powershell_script;
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    assert_ne!(
+        sanitize_firewall_rule_name("App A"),
+        sanitize_firewall_rule_name("App_A")
+    );
+    assert_ne!(
+        sanitize_firewall_rule_name("App-A"),
+        sanitize_firewall_rule_name("App.A")
+    );
+
+    // No module loading or Windows firewall access. Exercise the actual scripts
+    // against functions that simulate a rule store and report each operation.
+    let run = |body: &str, mode: &str| {
+        let mocks = r#"
+$PSModuleAutoLoadingPreference = 'None'
+function Get-NetFirewallRule {
+    param($PolicyStore)
+    [pscustomobject]@{ DisplayName='Another rule' }
+    if ($env:MOCK_MODE -ne 'missing') { [pscustomobject]@{ DisplayName='BandPill_Cut_Test' } }
+}
+function Remove-NetFirewallRule {
+    process {
+        if ($env:MOCK_MODE -eq 'denied') { throw 'cannot delete' }
+        [Console]::WriteLine('removed ' + $_.DisplayName)
+    }
+}
+function New-NetFirewallRule {
+    param($DisplayName, $Direction, $Program, $Action, $Profile, $PolicyStore)
+    if ($env:MOCK_MODE -eq 'partial' -and $Direction -eq 'Inbound') { throw 'cannot add' }
+    [Console]::WriteLine($Direction + ' ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Program)))
+}
+"#;
+        let script = encode_powershell_script(&format!("{mocks}\n{body}"));
+        let output = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &script])
+            .env("MOCK_MODE", mode)
+            .creation_flags(0x08000000)
+            .output()
+            .unwrap();
+        (
+            output.status.success(),
+            String::from_utf8(output.stdout).unwrap(),
+        )
+    };
+
+    let path = "C:\\Apps\\A\u{2019}s\\test.exe".to_string();
+    let encoded = bandpill::utils::base64_encode(path.as_bytes());
+    let block = build_firewall_block_script(&[path], "BandPill_Cut_Test").unwrap();
+    let restore = build_firewall_unblock_script("BandPill_Cut_Test");
+    let (ok, log) = run(&block, "normal");
+    assert!(ok);
+    assert_eq!(
+        log.lines().collect::<Vec<_>>(),
+        [
+            "removed BandPill_Cut_Test",
+            &format!("Outbound {encoded}"),
+            &format!("Inbound {encoded}")
+        ]
+    );
+    let (ok, log) = run(&block, "partial");
+    assert!(!ok);
+    assert_eq!(log.matches("removed BandPill_Cut_Test").count(), 2);
+    assert!(run(&restore, "missing").0);
+    assert!(!run(&restore, "denied").0);
+}

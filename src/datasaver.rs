@@ -115,6 +115,7 @@ impl DataSaverManager {
 
     fn fetch_metered_status_sync() -> (bool, String, String) {
         let script = r#"
+            [Console]::OutputEncoding = [Text.Encoding]::UTF8
             [Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType=WindowsRuntime] | Out-Null;
             $p = [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile();
             if ($p) {
@@ -125,7 +126,10 @@ impl DataSaverManager {
         "#;
 
         let encoded = encode_powershell_script(script);
-        let output = Command::new("powershell")
+        let Some(shell) = crate::utils::powershell_path() else {
+            return (false, "Active Connection".into(), "Unknown".into());
+        };
+        let output = Command::new(shell)
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -279,14 +283,14 @@ impl DataSaverManager {
     pub fn build_metered_script(profile_name: &str, enable: bool) -> String {
         let cost_val = if enable { "Fixed" } else { "Unrestricted" };
         let media_val = if enable { 2 } else { 1 };
-        let safe_prof = crate::net::process::escape_ps_single_quoted(profile_name);
+        let safe_prof = crate::utils::powershell_string(profile_name);
         let has_prof = !profile_name.trim().is_empty() && profile_name != "Active Connection";
 
         let wlan_block = if has_prof {
             format!(
                 r#"
-                $prof = '{}'
-                & netsh.exe wlan set profileparameter ('name=' + $prof) ('cost={}') | Out-Null
+                $prof = {}
+                & "$env:SystemRoot\System32\netsh.exe" wlan set profileparameter ('name=' + $prof) ('cost={}') | Out-Null
                 if ($LASTEXITCODE -eq 0) {{ $applied = $true }}
                 "#,
                 safe_prof, cost_val
@@ -360,7 +364,7 @@ impl DataSaverManager {
                 Stop-Service -Name 'BITS' -Force
             }
             Set-Service -Name 'BITS' -StartupType Manual
-            & sc.exe config BITS start= demand | Out-Null
+            & "$env:SystemRoot\System32\sc.exe" config BITS start= demand | Out-Null
             $svcAfter = Get-Service -Name 'BITS'
             if ($svcAfter -and $svcAfter.Status -eq 'Stopped' -and ($svcAfter.StartType -eq 'Manual' -or $svcAfter.StartType -eq 'Disabled')) {
                 exit 0
@@ -381,13 +385,13 @@ impl DataSaverManager {
     // Master Action: Apply All 3 Optimizations in One Single Elevation
     // -------------------------------------------------------------
     pub fn build_apply_all_script(profile_name: &str) -> String {
-        let safe_prof = crate::net::process::escape_ps_single_quoted(profile_name);
+        let safe_prof = crate::utils::powershell_string(profile_name);
         let has_prof = !profile_name.trim().is_empty() && profile_name != "Active Connection";
         let wlan_block = if has_prof {
             format!(
                 r#"
-                $prof = '{}'
-                & netsh.exe wlan set profileparameter ('name=' + $prof) cost=Fixed | Out-Null
+                $prof = {}
+                & "$env:SystemRoot\System32\netsh.exe" wlan set profileparameter ('name=' + $prof) cost=Fixed | Out-Null
                 if ($LASTEXITCODE -eq 0) {{ $meteredOk = $true }}
                 "#,
                 safe_prof
@@ -421,7 +425,7 @@ impl DataSaverManager {
                 Stop-Service -Name 'BITS' -Force
             }}
             Set-Service -Name 'BITS' -StartupType Manual
-            & sc.exe config BITS start= demand | Out-Null
+            & "$env:SystemRoot\System32\sc.exe" config BITS start= demand | Out-Null
             $bitsAfter = Get-Service -Name 'BITS'
             if ($bitsAfter -and $bitsAfter.Status -eq 'Stopped' -and ($bitsAfter.StartType -eq 'Manual' -or $bitsAfter.StartType -eq 'Disabled')) {{
                 $bitsOk = $true

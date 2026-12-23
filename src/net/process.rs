@@ -24,7 +24,7 @@ use windows::Win32::System::Threading::{
 
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-use crate::utils::to_wide_chars;
+use crate::utils::{powershell_string, to_wide_chars};
 
 pub const CRITICAL_PROCESSES: &[&str] = &[
     "system",
@@ -76,63 +76,65 @@ pub fn is_critical_process_name(name_or_path: &str) -> bool {
     false
 }
 
-pub fn escape_ps_single_quoted(s: &str) -> String {
-    s.replace('\'', "''")
+pub fn sanitize_firewall_rule_name(app_name: &str) -> String {
+    // Keep simple names compatible and distinguish punctuation and non-Latin names.
+    let mut name = String::from("BandPill_Cut_");
+    for byte in app_name.bytes() {
+        match byte {
+            b' ' => name.push('_'),
+            b if b.is_ascii_alphanumeric() => name.push(b as char),
+            b => name.push_str(&format!("-{b:02x}")),
+        }
+    }
+    name
 }
 
-pub fn sanitize_firewall_rule_name(app_name: &str) -> String {
-    let sanitized: String = app_name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect();
-    format!("BandPill_Cut_{}", sanitized)
+fn firewall_prelude(rule_name: &str) -> String {
+    // Enumerating the local store makes a missing rule a successful no-op,
+    // while an access or deletion error still fails the operation.
+    format!(
+        r#"
+$ErrorActionPreference = 'Stop'
+$ruleName = {}
+function Remove-BandPillRules {{
+    Get-NetFirewallRule -PolicyStore PersistentStore |
+        Where-Object {{ $_.DisplayName -eq $ruleName }} |
+        Remove-NetFirewallRule
+}}
+"#,
+        powershell_string(rule_name)
+    )
 }
 
 pub fn build_firewall_block_script(
     exe_paths: &[String],
     rule_name: &str,
 ) -> Result<String, String> {
-    let mut valid_paths = Vec::new();
+    if exe_paths.is_empty() {
+        return Err("No valid executable paths provided.".into());
+    }
+    let mut script = firewall_prelude(rule_name);
+    script.push_str("Remove-BandPillRules\ntry {\n");
     for path in exe_paths {
         let trimmed = path.trim();
         if trimmed.is_empty() || trimmed.contains(['\0', '\r', '\n', '"']) {
             return Err(format!("Invalid executable path rejected: {:?}", path));
         }
-        valid_paths.push(trimmed);
+        script.push_str(&format!("$p = {}\n", powershell_string(trimmed)));
+        script.push_str(r#"
+    foreach ($direction in 'Outbound','Inbound') {
+        New-NetFirewallRule -DisplayName $ruleName -Direction $direction -Program $p -Action Block -Profile Any -PolicyStore PersistentStore | Out-Null
     }
-    if valid_paths.is_empty() {
-        return Err("No valid executable paths provided.".to_string());
+"#);
     }
-
-    let safe_rule = escape_ps_single_quoted(rule_name);
-    let mut ps_lines = Vec::new();
-    ps_lines.push("$ErrorActionPreference = 'SilentlyContinue'".to_string());
-    ps_lines.push(format!("$ruleName = '{}'", safe_rule));
-    ps_lines.push(
-        "& netsh.exe advfirewall firewall delete rule ('name=' + $ruleName) | Out-Null".to_string(),
-    );
-    ps_lines.push("$success = $true".to_string());
-
-    for path in valid_paths {
-        let safe_path = escape_ps_single_quoted(path);
-        ps_lines.push(format!("$p = '{}'", safe_path));
-        ps_lines.push(
-            "& netsh.exe advfirewall firewall add rule ('name=' + $ruleName) dir=out action=block ('program=' + $p) enable=yes profile=any | Out-Null; if ($LASTEXITCODE -ne 0) { $success = $false }".to_string(),
-        );
-        ps_lines.push(
-            "& netsh.exe advfirewall firewall add rule ('name=' + $ruleName) dir=in action=block ('program=' + $p) enable=yes profile=any | Out-Null; if ($LASTEXITCODE -ne 0) { $success = $false }".to_string(),
-        );
-    }
-
-    ps_lines.push("if ($success) { exit 0 } else { exit 1 }".to_string());
-    Ok(ps_lines.join("\n"))
+    script.push_str("} catch {\n    Remove-BandPillRules\n    exit 1\n}\nexit 0");
+    Ok(script)
 }
 
 pub fn build_firewall_unblock_script(rule_name: &str) -> String {
-    let safe_rule = escape_ps_single_quoted(rule_name);
     format!(
-        "$ErrorActionPreference = 'SilentlyContinue'\n$ruleName = '{}'\n& netsh.exe advfirewall firewall delete rule ('name=' + $ruleName) | Out-Null\nexit 0",
-        safe_rule
+        "{}\nRemove-BandPillRules\nexit 0",
+        firewall_prelude(rule_name)
     )
 }
 
