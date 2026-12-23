@@ -1,4 +1,29 @@
-# BandPill
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo-light.svg">
+    <img src="docs/logo-light.svg" alt="BandPill" width="248">
+  </picture>
+</p>
+
+<h1 align="center">BandPill</h1>
+
+<p align="center">
+  <strong>1.1 MB native Rust bandwidth monitor and Data Saver for Windows.<br>Live taskbar counter, per-app firewall controls, and background traffic blocking.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/belbakhoucheakramkhaled/BandPill/releases/latest"><img src="https://img.shields.io/github/v/release/belbakhoucheakramkhaled/BandPill?label=release&style=flat-square&color=0067b1&labelColor=4b5563" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18181b?style=flat-square&labelColor=4b5563" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/rust-1.1%20MB%20binary-18181b?style=flat-square&labelColor=4b5563" alt="1.1 MB native Rust binary">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-18181b?style=flat-square&labelColor=4b5563" alt="Windows 10 and 11 x64">
+  <br>
+  <img src="https://img.shields.io/badge/ui-WebView2%20%2B%20Direct2D-18181b?style=flat-square&labelColor=4b5563" alt="WebView2 and Direct2D UI">
+</p>
+
+<p align="center">
+  <img src="docs/hero.png" alt="BandPill dashboard and Windows taskbar counter" width="100%">
+</p>
 
 BandPill shows today's data usage on the Windows taskbar. Open the counter or the tray icon to see download and upload speeds, find which apps are active, and manage background transfers.
 
