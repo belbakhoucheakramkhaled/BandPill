@@ -2,41 +2,50 @@ name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
   build-release:
-    name: Build & Package Windows Release
+    name: Publish Windows x64 release
     runs-on: windows-latest
+    needs: verify
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
 
-      - name: Build Release Binary
+      - name: Build release binary
         run: cargo build --release --locked
 
-      - name: Create Release Archive
-        shell: powershell
+      - name: Check version and package release
+        shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $distName = "BandPill-$tag-windows-x86_64"
-          New-Item -ItemType Directory -Path $distName
-          Copy-Item target\release\BandPill.exe $distName\
-          Copy-Item README.md $distName\
-          Copy-Item LICENSE $distName\
-          Compress-Archive -Path $distName -DestinationPath "$distName.zip"
-          Write-Output "RELEASE_ZIP=$distName.zip" >> $env:GITHUB_ENV
+          $version = (Get-Item target/release/BandPill.exe).VersionInfo.ProductVersion
+          if ($tag -ne "v$version") { throw "Tag $tag does not match executable version $version" }
+          $dir = "BandPill-$tag-windows-x86_64"
+          New-Item -ItemType Directory -Path $dir
+          Copy-Item target/release/BandPill.exe, README.md, LICENSE -Destination $dir
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip"
+          $hash = (Get-FileHash "$dir.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $dir.zip" | Set-Content "$dir.zip.sha256" -Encoding ascii
+          "RELEASE_ZIP=$dir.zip" >> $env:GITHUB_ENV
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: ${{ env.RELEASE_ZIP }}
-          draft: false
-          prerelease: false
-          generate_release_notes: true
+      - name: Publish release and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create $env:GITHUB_REF_NAME --verify-tag --title "BandPill $env:GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md $env:RELEASE_ZIP "$env:RELEASE_ZIP.sha256"
