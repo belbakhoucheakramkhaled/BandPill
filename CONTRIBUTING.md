@@ -1,97 +1,53 @@
 # Contributing to BandPill
 
-Thank you for your interest in contributing to **BandPill**! This project is built in pure Rust using native Win32 APIs for maximum performance, minimal resource usage, and seamless integration with Windows 11 Fluent Design.
+## Development setup
 
----
+Use Windows 10 or 11, the stable Rust MSVC toolchain, Visual Studio C++ Build Tools with a Windows SDK, and the Microsoft Edge WebView2 Runtime.
 
-## 🛠️ Development Setup
-
-### Prerequisites
-1. **Windows 10 or Windows 11** (x86_64 or aarch64)
-2. **Rust & Cargo** (1.75+ recommended):
-   ```powershell
-   winget install Rustlang.Rustup
-   rustup default stable-x86_64-pc-windows-msvc
-   ```
-3. **Visual Studio C++ Build Tools** (for MSVC linker)
-
-### Clone & Build
 ```powershell
 git clone https://github.com/akrambel2115/BandPill.git
 cd BandPill
-
-# Build in debug mode
-cargo build
-
-# Run locally
-cargo run --bin BandPill
-
-# Build optimized release binary
-cargo build --release
+cargo build --locked
+cargo run --locked --bin BandPill
 ```
 
----
+Quit an existing BandPill instance before running a development build. A second launch normally opens the existing dashboard.
 
-## 🧪 Testing
+## Project structure
 
-We require all contributions to pass automated tests and code checks before merging:
+- `src/main.rs` owns the Windows message loop, background operations and dashboard actions.
+- `src/net/` reads adapter counters, process information and network connections.
+- `src/tracker.rs` calculates usage, plans Auto-Cut actions and manages alerts.
+- `src/config.rs` and `src/storage.rs` handle local settings, daily counters and history.
+- `src/datasaver.rs` manages Windows transfer settings.
+- `src/ipc.rs` handles single-instance startup and dashboard activation.
+- `src/ui/` contains the native Windows controls and the WebView2 host.
+- `ui/` contains the dashboard HTML, CSS and JavaScript. Rebuild the Rust application after editing these files.
+- `tests/` contains integration tests. Unit tests live alongside the Rust modules.
+
+## Checks
+
+Run the same checks as the Windows build before submitting changes.
 
 ```powershell
-# Run all unit and integration tests
-cargo test
-
-# Run clippy for linting
-cargo clippy --all-targets --all-features
-
-# Format checking
-cargo fmt --check
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo build --locked
+cargo test --locked
 ```
 
----
+Run the embedded dashboard test in a desktop session with WebView2 installed.
 
-## 📁 Codebase Architecture
-
-```
-src/
-├── main.rs         # WinMain entry point, message pump, single-instance IPC check
-├── lib.rs          # Library root exposing core modules for testing & embedding
-├── config.rs       # Configuration serde, autostart Windows registry integration
-├── storage.rs      # Day state persistence, midnight rollover, 30-day archive
-├── tracker.rs      # Network tracking engine, active adapter detection, process I/O
-├── datasaver.rs    # Data Saver & Anti-Leak Shield (Delivery Optimization, Metered, BITS)
-├── ipc.rs          # Localhost TCP single-instance lock and messaging
-├── net/
-│   ├── adapter.rs  # Windows IP Helper API adapter queries, virtual filtering
-│   └── process.rs  # Network connection tables, process I/O counters, friendly names
-├── ui/
-│   ├── theme.rs    # Windows 11 dark/light theme detection and DWM rounded styling
-│   ├── icon.rs     # High-DPI GDI dynamic tray icon generator
-│   ├── tray.rs     # Notification area icon manager and right-click menus
-│   ├── pill.rs     # Floating draggable rounded taskbar pill widget
-│   ├── flyout.rs   # Windows 11 Fluent flyout dashboard (Overview & Data Saver tabs)
-│   └── toast.rs    # Dynamic high-bandwidth download alert toast
-└── utils.rs        # String conversions, formatting helpers, UAC elevation
+```powershell
+cargo test --locked --lib dashboard_webview_round_trip -- --ignored
 ```
 
----
+Keep test data in an isolated directory. Use synthetic process names and mock Windows system changes. Test elevated operations in a disposable Windows environment.
 
-## 📋 Pull Request Guidelines
+## Pull requests
 
-1. **Create a Feature Branch**:
-   ```powershell
-   git checkout -b feature/my-new-feature
-   ```
-2. **Keep Commits Clean & Descriptive**:
-   - Use conventional commit messages (`feat: ...`, `fix: ...`, `docs: ...`, `test: ...`).
-3. **Add Tests**:
-   - For bug fixes, include a regression test.
-   - For new features, include unit and integration tests under `tests/`.
-4. **Ensure Clean Builds**:
-   - Code must compile with zero warnings on `cargo check` and `cargo test`.
-5. **Open a Pull Request**:
-   - Submit your pull request to the `master` branch with a clear description of the change.
+Create a feature branch from `master`. Separate unrelated changes into Conventional Commits. Include regression tests for bug fixes and describe the user-visible behavior and verification steps in the pull request.
 
----
+## License
 
-## 📄 License
-By contributing to this repository, you agree that your contributions will be licensed under the [MIT License](LICENSE).
+Contributions are licensed under the [MIT License](LICENSE).
