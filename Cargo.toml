@@ -2,11 +2,11 @@
 name = "bandpill"
 version = "1.0.0"
 edition = "2021"
-authors = ["Akram Bel <akram@example.com>"]
-description = "A sleek, lightweight Windows 11 bandwidth tracker and anti-leak shield written in pure Rust."
+authors = ["Akram Bel"]
+description = "A Windows bandwidth tracker with a Rust monitor and a WebView2 dashboard."
 readme = "README.md"
 license = "MIT"
-repository = "https://github.com/akram/bandpill"
+repository = "https://github.com/akrambel2115/BandPill"
 keywords = ["windows11", "bandwidth", "data-saver", "taskbar-pill", "network-monitor"]
 categories = ["network-programming", "gui", "os::windows-apis"]
 
@@ -22,16 +22,25 @@ path = "src/main.rs"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 chrono = "0.4"
+wry = { version = "0.58", default-features = false }
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Dwm",
+    "Foundation_Numerics",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_UI_Shell",
     "Win32_System_Registry",
     "Win32_System_Threading",
+    "Win32_System_LibraryLoader",
+    "Win32_Security",
     "Win32_System_ProcessStatus",
+    "Win32_System_RemoteDesktop",
     "Win32_System_Services",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",

@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rerun-if-changed=app.ico");
     #[cfg(windows)]
     {
         let mut res = winres::WindowsResource::new();
@@ -10,8 +11,6 @@ fn main() {
         );
         res.set("LegalCopyright", "Copyright (c) 2026");
         res.set("OriginalFilename", "BandPill.exe");
-        if let Err(e) = res.compile() {
-            eprintln!("Warning: Failed to compile Windows resource: {}", e);
-        }
+        res.compile().expect("Failed to embed Windows resources");
     }
 }
