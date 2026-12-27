@@ -25,7 +25,32 @@
   <img src="docs/hero.png" alt="BandPill dashboard and Windows taskbar counter" width="100%">
 </p>
 
+<p align="center">
+  <a href="https://github.com/belbakhoucheakramkhaled/BandPill/releases/latest"><strong>Download Latest Release (Windows x64)</strong></a>
+  &middot;
+  <a href="#why-bandpill">Why BandPill</a>
+  &middot;
+  <a href="#install-or-update">Install</a>
+  &middot;
+  <a href="#security-and-smartscreen">Security &amp; Verification</a>
+  &middot;
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
 BandPill shows today's data usage on the Windows taskbar. Open the counter or the tray icon to see download and upload speeds, find which apps are active, and manage background transfers.
+
+## Why BandPill
+
+Windows updates, peer delivery, and idle desktop apps can quickly burn through metered Wi-Fi, mobile hotspots, or limited monthly plans. BandPill focuses on immediate visibility and one-click control without background bloat, accounts, or paywalls.
+
+| Capability | BandPill | Windows Data Usage | GlassWire | NetLimiter |
+| --- | --- | --- | --- | --- |
+| Price and license | Free (MIT, open source) | Built-in | Freemium / Paid | Paid |
+| Always-visible taskbar counter | Yes (floating pill) | No | No (separate mini graph) | Optional taskbar bar |
+| Per-app firewall cut | Yes | No | Paid tier | Yes |
+| Auto-Cut inactive apps | Yes (background timer) | No | No | No |
+| Windows background drain controls | Yes (DO, Metered, BITS) | Manual Windows settings | No | Manual rules |
+| Telemetry or account required | None (local only) | Windows OS | Account / cloud options | License key |
 
 ## Install or update
 
@@ -68,6 +93,28 @@ BandPill saves settings and usage in `%LOCALAPPDATA%\BandPill`. Existing install
 
 The dashboard runs locally with HTML, CSS and JavaScript embedded in the executable. Rust handles tracking, native Windows controls and the WebView2 host. A local loopback listener lets a second launch open the existing dashboard.
 
+## Security and SmartScreen
+
+Because `BandPill.exe` is currently an unsigned open-source binary (no paid commercial code-signing certificate yet), Windows Defender SmartScreen may display a "Windows protected your PC" prompt on first launch. To continue after verifying the download, choose **More info** and then **Run anyway**.
+
+You can verify every release before running it:
+
+1. **Check the SHA-256 hash** against the `.sha256` file attached to the release:
+
+```powershell
+Get-FileHash .\BandPill-v1.1.0-windows-x86_64.zip -Algorithm SHA256
+```
+
+2. **Inspect the public build pipeline** in [.github/workflows/release.yml](.github/workflows/release.yml). Releases built after `v1.1.0` also publish signed GitHub build provenance attestations that can be verified with the GitHub CLI:
+
+```powershell
+gh attestation verify .\BandPill-v1.1.0-windows-x86_64.zip -R belbakhoucheakramkhaled/BandPill
+```
+
+3. **Build from source** locally using the instructions below.
+
+BandPill stores all settings and counters locally, makes no telemetry requests, and only asks for administrator privileges when you modify Windows Firewall rules or Windows Data Saver settings. See [SECURITY.md](SECURITY.md) for the full security model and vulnerability reporting instructions.
+
 ## Build from source
 
 Install stable Rust for Windows MSVC and Visual Studio C++ Build Tools with the Windows SDK.
@@ -78,7 +125,7 @@ cd BandPill
 cargo build --release --locked
 ```
 
-The executable is in `target\release\BandPill.exe`. See [Contributing](CONTRIBUTING.md) for tests and development instructions.
+The executable is in `target\release\BandPill.exe`. See [Contributing](CONTRIBUTING.md) for tests and development instructions, [Changelog](CHANGELOG.md) for release history, and [packaging/winget/README.md](packaging/winget/README.md) for Winget packaging manifests.
 
 ## License
 
