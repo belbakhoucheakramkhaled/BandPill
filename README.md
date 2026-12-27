@@ -58,6 +58,12 @@ Windows updates, peer delivery, and idle desktop apps can quickly burn through m
 2. If BandPill is running, choose **Quit BandPill** from the tray menu. Closing the dashboard keeps the tracker running.
 3. Extract the ZIP and open `BandPill.exe`. The dashboard needs the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
+Or install directly with [Scoop](https://scoop.sh/):
+
+```powershell
+scoop install https://raw.githubusercontent.com/belbakhoucheakramkhaled/BandPill/master/packaging/scoop/bandpill.json
+```
+
 Use Windows 10 or 11 on x64. Tracking works with a standard Windows account. Some Data Saver actions request administrator privileges. If you move the executable after enabling startup, turn **Start BandPill when I sign in** off and back on to update the path.
 
 ## Track data use

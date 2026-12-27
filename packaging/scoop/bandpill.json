@@ -1,0 +1,34 @@
+{
+    "version": "1.1.0",
+    "description": "Windows bandwidth monitor, floating taskbar usage counter, and background Data Saver.",
+    "homepage": "https://belbakhoucheakramkhaled.github.io/BandPill/",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/belbakhoucheakramkhaled/BandPill/releases/download/v1.1.0/BandPill-v1.1.0-windows-x86_64.zip",
+            "hash": "bfb74b2d0aa528d17d4feb56a387d5ba0d3223c2ed1dfa8518c2507d36bdee06",
+            "extract_dir": "BandPill-v1.1.0-windows-x86_64"
+        }
+    },
+    "bin": "BandPill.exe",
+    "shortcuts": [
+        [
+            "BandPill.exe",
+            "BandPill"
+        ]
+    ],
+    "checkver": {
+        "github": "https://github.com/belbakhoucheakramkhaled/BandPill"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/belbakhoucheakramkhaled/BandPill/releases/download/v$version/BandPill-v$version-windows-x86_64.zip",
+                "extract_dir": "BandPill-v$version-windows-x86_64"
+            }
+        },
+        "hash": {
+            "url": "$url.sha256"
+        }
+    }
+}
