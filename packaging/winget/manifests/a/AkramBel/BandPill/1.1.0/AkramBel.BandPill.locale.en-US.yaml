@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+
+PackageIdentifier: AkramBel.BandPill
+PackageVersion: 1.1.0
+PackageLocale: en-US
+Publisher: Akram Bel
+PublisherUrl: https://github.com/belbakhoucheakramkhaled
+PublisherSupportUrl: https://github.com/belbakhoucheakramkhaled/BandPill/issues
+PackageName: BandPill
+PackageUrl: https://github.com/belbakhoucheakramkhaled/BandPill
+License: MIT
+LicenseUrl: https://github.com/belbakhoucheakramkhaled/BandPill/blob/master/LICENSE
+ShortDescription: Windows bandwidth monitor, floating taskbar usage counter, and background Data Saver.
+Description: BandPill tracks daily data usage on Windows 10 and 11 with an always-visible taskbar counter, live traffic chart, per-app firewall controls, Windows background transfer protections (Delivery Optimization, Metered connection, and BITS), and Auto-Cut for inactive apps.
+Moniker: bandpill
+Tags:
+  - bandwidth
+  - data-saver
+  - data-usage
+  - firewall
+  - network-monitor
+  - taskbar
+  - traffic-monitor
+  - windows
+ReleaseNotesUrl: https://github.com/belbakhoucheakramkhaled/BandPill/releases/tag/v1.1.0
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0
