@@ -1,0 +1,80 @@
+name: Bug report
+description: Report a bug, unexpected behavior, or crash in BandPill.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug in BandPill. Please check the latest release first to make sure the issue has not already been fixed.
+  - type: input
+    id: version
+    attributes:
+      label: BandPill version
+      description: Found in the About tab of BandPill.
+      placeholder: "1.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows version
+      options:
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: privileges
+    attributes:
+      label: Privilege mode
+      options:
+        - Standard user
+        - Administrator (UAC elevated)
+        - Both / Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: adapter
+    attributes:
+      label: Active network connection
+      options:
+        - Wi-Fi
+        - Ethernet
+        - Mobile hotspot / USB tethering
+        - VPN active
+        - Other
+    validations:
+      required: false
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open BandPill
+        2. Go to ...
+        3. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context or screenshots
+      description: Adapter mode (Physical only vs All adapters), antivirus/firewall software, or screenshots.
+    validations:
+      required: false
